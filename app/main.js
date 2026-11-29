@@ -1,7 +1,7 @@
 // Wick app: runs in the tray, opens the TradingView desktop app with Wick loaded, and keeps one
 // journal, one set of settings and one lockout for Chrome and the desktop app.
 'use strict';
-const { app, BrowserWindow, Tray, Menu, dialog, shell, Notification, nativeImage, net, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, dialog, shell, Notification, nativeImage, net, screen, powerMonitor } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { Store } = require('./src/store');
@@ -225,7 +225,14 @@ app.whenReady().then(async () => {
   if (store.prefs.tvOnStart && !tv.state.linked) openTradingView();
   setInterval(watchTradingView, 2500);
   script.update();
-  setInterval(() => script.update(), 30 * 60000);
+  setInterval(() => script.update(), 5 * 60000);
   // check every 30 minutes; if a newer release appears while one is waiting, the newer one is downloaded and replaces it
-  if (updater) { setTimeout(() => updater.checkForUpdates().catch(() => {}), 8000); setInterval(() => { if (!installing) updater.checkForUpdates().catch(() => {}); }, 30 * 60000); }
+  // updates: every 5 minutes, plus right away when the PC wakes up or you open the Wick window (at most once a minute)
+  if (updater) {
+    let lastCheck = 0;
+    const quick = () => { if (installing || Date.now() - lastCheck < 60000) return; lastCheck = Date.now(); updater.checkForUpdates().catch(() => {}); script.update(); };
+    setTimeout(quick, 8000); setInterval(quick, 5 * 60000);
+    try { powerMonitor.on('resume', () => setTimeout(quick, 15000)); powerMonitor.on('unlock-screen', () => setTimeout(quick, 5000)); } catch (e) {}
+    app.on('browser-window-focus', quick);
+  }
 });

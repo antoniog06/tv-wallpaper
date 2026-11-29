@@ -1,1 +1,1 @@
-Wick 1.6.1 — Restart to update always installs the newest version.
+Wick 1.6.2 — checks for updates every 5 minutes, on wake and when you open Wick.
