@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.0
+// @version      3.34.1
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,19 +14,30 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.0';
+  const VERSION = '3.34.1';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
   // swallows typing in our boxes. While you're typing in one of our fields, keep the keys away
   // from TradingView. Registered first thing, so it runs before TradingView's own key handling.
   function inOurField(e) {
-    const host = document.getElementById('tvwp-host');
-    if (!host) return false;
     const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
-    if (!path.includes(host)) return false;
+    const host = document.getElementById('tvwp-host'), draw = document.getElementById('tvwp-draw-ui');
+    if (!((host && path.includes(host)) || (draw && path.includes(draw)))) return false;
     const t = path[0];
     return !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
+  }
+  // Anything inside Wick's drawing dialogs / pop-ups (Settings, Create alert, colors…): keys belong to them, not to
+  // TradingView (a letter would open its symbol search). Their own Esc / Enter go through __tvwpKey.
+  function inDrawPanel(e) {
+    const draw = document.getElementById('tvwp-draw-ui');
+    if (!draw) return false;
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    return path.includes(draw) && path.some(n => n && n.classList && (n.classList.contains('dlg') || n.classList.contains('pop')));
+  }
+  function ourKeyHook(e) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+    for (const n of path) { if (n && typeof n.__tvwpKey === 'function') { n.__tvwpKey(e); return; } if (n && n.id === 'tvwp-draw-ui') return; }
   }
   // If TradingView got to a key first and swallowed it, put the character into our box ourselves.
   function typeSwallowed(e) {
@@ -59,7 +70,7 @@
   }
   for (const ev of ['keydown', 'keypress', 'keyup']) {
     window.addEventListener(ev, e => {
-      if (inOurField(e)) { typeSwallowed(e); e.stopImmediatePropagation(); return; }
+      if (inOurField(e) || inDrawPanel(e)) { if (e.type === 'keydown') ourKeyHook(e); typeSwallowed(e); e.stopImmediatePropagation(); return; }
       // Our own shortcuts (Alt+Shift+…) still work; everything else stays away from the chart.
       if (inOurWindowNow() && !(e.altKey && e.shiftKey)) e.stopImmediatePropagation();
     }, true);
@@ -2867,6 +2878,7 @@
     const re = () => { if (!edited) $a('#aM').value = preview(); };
     $a('#aC').onchange = re; if (lv) $a('#aL').onchange = re;
     dlg.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') close(); };
+    dlg.__tvwpKey = e => { if (e.key === 'Escape') close(); };
     dlg.onkeyup = e => e.stopPropagation();
     const close = () => { dlg.hidden = true; dlg.style.width = ''; };
     $a('#aX').onclick = close; $a('#aCancel').onclick = close;
@@ -3072,8 +3084,8 @@
   }
   function drKey(e) {
     if (!drOn()) return;
-    const tag = (e.target && e.target.tagName) || '';
-    if (/INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable)) return;
+    const tgt = (typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target, tag = (tgt && tgt.tagName) || '';
+    if (/INPUT|TEXTAREA|SELECT/.test(tag) || (tgt && tgt.isContentEditable)) return;
     if (e.key === 'Escape' && (DR.tool || DR.draft || DR.sel)) { swallow(e); DR.draft = null; DR.sel = null; drSetTool(null); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && DR.sel && !DR.drag) { swallow(e); drDelete(DR.sel); return; }
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey, k = (e.key || '').toLowerCase();
@@ -3440,6 +3452,7 @@
       drag($p('#pkHue'), (x, y) => { h = Math.min(359.9, y * 360); });
       $p('#pkHex').oninput = e => { const v = e.target.value.trim(); const m = /^#?([0-9a-f]{6})$/i.exec(v); if (m) { [h, sat, val] = hexHsv('#' + m[1]); draw(true); } };
       $p('#pkHex').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') $p('#pkAdd').click(); };
+      $p('#pkHex').__tvwpKey = e => { if (e.key === 'Enter') $p('#pkAdd').click(); };
       $p('#pkAdd').onclick = () => {
         col = hsvHex(h, sat, val).toUpperCase();
         S.draw.customColors = [...(S.draw.customColors || []).filter(x => x !== col), col].slice(-20); save('draw');
@@ -3469,7 +3482,7 @@
         const pop = drPopAt(anchor, `<div style="display:flex;gap:6px;align-items:center"><input type="text" id="tName" placeholder="Template name" style="width:180px"><button class="btn2 pri" id="tSave">Save</button></div>`);
         const inp = pop.querySelector('#tName'); inp.focus();
         const go = () => { const n = inp.value.trim(); if (!n) return; S.draw.templates = S.draw.templates || {}; const arr = (S.draw.templates[d.type] = (S.draw.templates[d.type] || []).filter(t => t.name !== n)); arr.push({ name: n, style: pickStyle(d) }); save('draw'); pop.hidden = true; };
-        pop.querySelector('#tSave').onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); };
+        pop.querySelector('#tSave').onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); }; inp.__tvwpKey = e => { if (e.key === 'Enter') go(); };
       }],
       ['Apply default drawing template', () => applyStyle(drDefaults(d.type))]
     ];
@@ -3591,6 +3604,7 @@
       dlg.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { cur = b.dataset.tab; render(); });
       // keys typed in the dialog belong to the dialog, not to TradingView
       dlg.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') cancel(); };
+      dlg.__tvwpKey = e => { if (e.key === 'Escape') cancel(); };
       dlg.onkeyup = e => e.stopPropagation();
       const extSel = $d('#xExt'); if (extSel) { extSel.value = d.extL && d.extR ? 'both' : d.extL ? 'left' : d.extR ? 'right' : 'none'; extSel.onchange = () => { d.extL = /left|both/.test(extSel.value); d.extR = /right|both/.test(extSel.value); live(); }; }
       const chk = (id, key) => { const el = $d(id); if (el) el.onchange = () => { d[key] = el.checked; live(); }; };
