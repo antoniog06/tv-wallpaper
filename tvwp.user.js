@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.30.0
+// @version      3.31.0
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.30.0';
+  const VERSION = '3.31.0';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -82,7 +82,7 @@
     news: { on: true, mins: 15, medium: false, sound: true, around: 2 },
     extras: { allOff: false, hideAds: true, streamer: false, streamerChart: true, streamerTicks: false, hideQty: false, oco: false, fastMs: 0, buyColor: '', sellColor: '', eod: 'traded', eodClose: '17:00', streamerStyle: 'blur', brk: true, brkMode: 'ticks', brkRight: 300 },
     ind: { list: [], paused: false },
-    draw: { on: true, useTv: true, bar: true, barPos: null, last: {}, templates: {}, hideAll: false, hiddenSyms: [], customColors: [] },
+    draw: { on: true, useTv: true, bar: true, barPos: null, last: {}, templates: {}, hideAll: false, hiddenSyms: [], customColors: [], magnet: false, magnetMode: 'weak' },
     sounds: {
       enabled: true, volume: 0.8, oneForAll: false, all: 'tone:chime', muteTV: false,
       slots: {
@@ -2178,6 +2178,43 @@
   }
   const drXY = (c, pt) => [drIdxToX(c, drTimeToIdx(c, pt.t)), drPY(c, pt.p)];
   const drPt = (c, x, y) => ({ t: drIdxToTime(c, drXToIdx(c, x)), p: drYP(c, y) });
+  /* Magnet, like TradingView's: Weak snaps a point to the bar's open / high / low / close only when the mouse is near one,
+     Strong always snaps to the nearest of them. Wick uses TradingView's own magnet switch, so both are always the same;
+     holding Ctrl turns it on / off while you draw (TradingView does the same). */
+  const MAG_WEAK_PX = 20;
+  function tvMagnet() { try { const A = window.TradingViewApi; if (A && typeof A.magnetEnabled === 'function') return A; } catch (e) {} return null; }
+  function drMagnetMode() {
+    const A = tvMagnet();
+    if (A && typeof A.magnetMode === 'function') { try { const m = A.magnetMode().value(); return m === 1 || m === 'strong' ? 'strong' : 'weak'; } catch (e) {} }
+    return S.draw.magnetMode === 'strong' ? 'strong' : 'weak';
+  }
+  function drMagnetOn() {
+    const A = tvMagnet();
+    if (A) { try { return !!A.magnetEnabled().value(); } catch (e) {} }
+    return !!S.draw.magnet;
+  }
+  function drSetMagnet(on, mode) {
+    if (mode) S.draw.magnetMode = mode;
+    S.draw.magnet = !!on; save('draw');
+    const A = tvMagnet();
+    if (A) { try { if (mode && typeof A.magnetMode === 'function') A.magnetMode().setValue(mode === 'strong' ? 1 : 0); A.magnetEnabled().setValue(!!on); } catch (e) {} }
+    drToolbarSync();
+  }
+  function drSnap(c, x, y, e) {
+    const pt = drPt(c, x, y);
+    let on = drMagnetOn();
+    if (e && (e.ctrlKey || e.metaKey)) on = !on;
+    if (!on || !c.d || !c.d.t.length) return pt;
+    const fi = Math.round(drXToIdx(c, x)), B = c.d;
+    let j = fi - B.idx[0];
+    if (B.idx[j] !== fi) j = B.idx.indexOf(fi);
+    if (j < 0) return pt;
+    let best = null, bd = Infinity;
+    for (const p of [B.o[j], B.h[j], B.l[j], B.c[j]]) { const dd = Math.abs(drPY(c, p) - y); if (dd < bd) { bd = dd; best = p; } }
+    if (best == null || (drMagnetMode() === 'weak' && bd > MAG_WEAK_PX)) return pt;
+    return { t: B.t[j], p: best };
+  }
+  DR.snap = (x, y, ctrl) => { const c = drCtx(); return c ? drSnap(c, x, y, { ctrlKey: !!ctrl }) : null; };   // read by the automated tests
 
   /* ---- drawing ---- */
   function hexRgba(hex, a) {
@@ -2609,8 +2646,8 @@
     save(null);
   }
   // a new Long / Short Position: one click, TradingView-sized box with the target twice the stop
-  function drPosPts(c, x, y, type) {
-    const sp = drSpec(), up = type === 'long' ? -1 : 1, e = drPt(c, x, y);
+  function drPosPts(c, x, y, type, ev) {
+    const sp = drSpec(), up = type === 'long' ? -1 : 1, e = drSnap(c, x, y, ev);
     e.p = drRound(e.p, sp.tick);
     let tgt = drRound(drYP(c, y + up * 60), sp.tick), stp = drRound(drYP(c, y - up * 60), sp.tick);
     if (tgt === e.p) tgt = e.p - up * sp.tick * 2;
@@ -2640,13 +2677,13 @@
     const c = drCtx(); if (!c) return;
     if (DR.tool) {
       swallow(e);
-      const pt = drPt(c, L.x, L.y), T = DRAW_TOOLS[DR.tool];
+      const T = DRAW_TOOLS[DR.tool], pt = DR.tool === 'hl' ? drPt(c, L.x, L.y) : drSnap(c, L.x, L.y, e);
       if (DR.draft && DR.draft.placing) {             // next click of click-click drawing
         if (DRAW_TOOLS[DR.draft.type].clicks === 3 && DR.draft.pts.length < 3) { DR.draft.pts.push({ ...pt }); drKick(); return; }
         DR.draft.placing = false; drFinishDraft(); return;
       }
       const d = drNew(DR.tool, T.pts === 1 ? [pt] : T.pts === -1 ? [pt] : [pt, { ...pt }]);
-      if (IS_POS(DR.tool)) d.pts = drPosPts(c, L.x, L.y, DR.tool);
+      if (IS_POS(DR.tool)) d.pts = drPosPts(c, L.x, L.y, DR.tool, e);
       if (T.pts === 1) { drCommit(d); DR.sel = d.id; drSetTool(null); return; }
       DR.draft = d; DR.drag = { mode: 'create', x0: L.x, y0: L.y, moved: false };
       drKick(); return;
@@ -2667,7 +2704,8 @@
       const host = drHost(); if (!host || !c) return;
       const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       if (Math.hypot(x - DR.drag.x0, y - DR.drag.y0) > 3) DR.drag.moved = true;
-      const pt = drPt(c, x, y);
+      const free = DR.drag.mode === 'move' || (DR.draft && DR.draft.type === 'hl' && DR.drag.mode === 'create');
+      const pt = free ? drPt(c, x, y) : drSnap(c, x, y, e);
       if (DR.drag.mode === 'create') {
         const d = DR.draft; if (!d) return;
         if (d.type === 'hl') d.pts.push(pt); else d.pts[1] = pt;
@@ -2680,7 +2718,7 @@
       } else drHandle(d, DR.drag.h, pt, DR.drag.orig);
       drKick(); return;
     }
-    if (DR.draft && DR.draft.placing && c) { const L = drLocal(e); if (L) { DR.draft.pts[DR.draft.pts.length - 1] = drPt(c, L.x, L.y); drKick(); } return; }
+    if (DR.draft && DR.draft.placing && c) { const L = drLocal(e); if (L) { DR.draft.pts[DR.draft.pts.length - 1] = drSnap(c, L.x, L.y, e); drKick(); } return; }
     // hover: TradingView shows handles and a pointer over a drawing
     const L = drLocal(e);
     const hit = L && c && !DR.tool ? drHit(c, L.x, L.y, L.W, L.H) : null;
@@ -2798,6 +2836,9 @@
     lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>', unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 017.5-2"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
     edit: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    magnet: '<path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0z"/><path d="M5 8h4M15 8h4"/>',
+    magnetStrong: '<path d="M5 4h4v8a3 3 0 0 0 6 0V4h4v8a7 7 0 0 1-14 0z"/><path d="M5 4h4v4H5zM15 4h4v4h-4z" fill="currentColor"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', eyeOff: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>'
   };
   const SVG = (inner, sz = 18) => `<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
@@ -2836,6 +2877,8 @@
       button:hover { background: #2e2e2e; }
       button.on { background: #2962FF; color: #fff; }
       button[disabled] { opacity: .35; cursor: default; }
+      button.mcar { min-width: 14px; width: 14px; padding: 0; margin-left: -2px; }
+      button.mcar svg { width: 12px; height: 12px; }
       .cbar { position: absolute; left: 7px; right: 7px; bottom: 4px; height: 3px; border-radius: 1px; }
       .ico { display: inline-flex; flex-direction: column; align-items: center; }
       .wtxt { font-size: 13px; }
@@ -2902,7 +2945,7 @@
       .pick .dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
       .pick .bar { position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
     </style>
-    <div class="bar" id="bar"><span class="grip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>${Object.keys(DRAW_TOOLS).map(t => `<button data-t="${t}" title="${DRAW_TOOLS[t].name} (Wick, unlimited)">${SVG(DRAW_ICONS[t])}</button>`).join('')}<span style="width:1px;height:22px;background:#2e2e2e;margin:0 3px"></span><button id="bHide" title="Hide all Wick drawings">${SVG(UI_ICONS.eye)}</button><button id="bDel" title="Remove Wick drawings">${SVG(UI_ICONS.trash)}</button></div>
+    <div class="bar" id="bar"><span class="grip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>${Object.keys(DRAW_TOOLS).map(t => `<button data-t="${t}" title="${DRAW_TOOLS[t].name} (Wick, unlimited)">${SVG(DRAW_ICONS[t])}</button>`).join('')}<span style="width:1px;height:22px;background:#2e2e2e;margin:0 3px"></span><button id="bMag" title="Magnet">${SVG(UI_ICONS.magnet)}</button><button id="bMagM" class="mcar" title="Magnet mode">${SVG('<path d="M8 10l4 4 4-4"/>')}</button><button id="bHide" title="Hide all Wick drawings">${SVG(UI_ICONS.eye)}</button><button id="bDel" title="Remove Wick drawings">${SVG(UI_ICONS.trash)}</button></div>
     <div class="ftb" id="ftb" hidden>
       <span class="grip" id="fGrip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>
       <button id="fTpl" title="Template">${SVG(UI_ICONS.tpl)}</button>
@@ -2926,6 +2969,11 @@
     DR.ui = { hostEl, sr, $: $s };
     sr.querySelectorAll('#bar button[data-t]').forEach(b => b.onclick = () => drSetTool(DR.tool === b.dataset.t ? null : b.dataset.t));
     $s('#bHide').onclick = () => drHideAll(!S.draw.hideAll);
+    $s('#bMag').onclick = () => drSetMagnet(!drMagnetOn());
+    $s('#bMagM').onclick = e => {
+      const on = drMagnetOn(), m = drMagnetMode(), row = (mode, name, icon) => [`<span style="display:inline-flex;width:18px;margin-right:8px">${on && m === mode ? SVG(UI_ICONS.check) : ''}</span><span style="display:inline-flex;margin-right:8px">${SVG(icon)}</span>${name}`, () => drSetMagnet(true, mode)];
+      drMenu(e.currentTarget, [row('weak', 'Weak Magnet', UI_ICONS.magnet), row('strong', 'Strong Magnet', UI_ICONS.magnetStrong)]);
+    };
     $s('#bDel').onclick = e => {
       const sym = drSym(), here = drVisible().length, all = Object.keys(DR.items).length;
       drMenu(e.currentTarget, [
@@ -3284,6 +3332,9 @@
     bar.hidden = !(drOn() && S.draw.bar && !WICK_HOME && drHost());
     if (!bar.style.left) { const p = S.draw.barPos; bar.style.left = (p ? p[0] : 60) + 'px'; bar.style.top = (p ? p[1] : 120) + 'px'; }
     bar.querySelectorAll('button[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === DR.tool));
+    // magnet button follows TradingView's own switch (on / off, weak / strong)
+    const mb = DR.ui.$('#bMag'), mOn = drMagnetOn(), mMode = drMagnetMode(), mSt = mOn + mMode;
+    if (mb.dataset.st !== mSt) { mb.dataset.st = mSt; mb.innerHTML = SVG(mMode === 'strong' ? UI_ICONS.magnetStrong : UI_ICONS.magnet); mb.classList.toggle('on', mOn); mb.title = `${mMode === 'strong' ? 'Strong' : 'Weak'} Magnet: ${mOn ? 'on' : 'off'} (hold Ctrl to flip while drawing)`; }
     const hb = DR.ui.$('#bHide'), hid = !!S.draw.hideAll;
     if (hb.dataset.st !== String(hid)) { hb.dataset.st = String(hid); hb.innerHTML = SVG(hid ? UI_ICONS.eyeOff : UI_ICONS.eye); hb.title = hid ? 'Show all Wick drawings' : 'Hide all Wick drawings'; hb.classList.toggle('on', hid); }
   }

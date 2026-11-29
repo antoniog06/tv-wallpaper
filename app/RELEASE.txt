@@ -1,1 +1,1 @@
-Wick 1.4.0 — drawings tracker, Hide all / Remove all, custom colors, TradingView-exact positions / price range / fib.
+Wick 1.5.0 — Weak / Strong magnet for Wick drawings.
