@@ -167,6 +167,9 @@ function startServer({ store, script, homeHtml, hooks, log }) {
       case 'fixCandles':
         if (ws.kind === 'home') for (const c of clients) if (c.kind === 'desktop' || c.kind === 'browser') send(c, { t: 'fixCandles' });
         break;
+      case 'notify':   // a Wick drawing alert went off in a TradingView window
+        if (hooks.notify) hooks.notify(m);
+        break;
       case 'show':
         if (hooks.show) hooks.show();
         break;

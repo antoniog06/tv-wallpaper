@@ -1,1 +1,1 @@
-Wick 1.6.2 — checks for updates every 5 minutes, on wake and when you open Wick.
+Wick 1.7.0 — alerts on drawings, Fib Retracement removed, Highlighter and positions match TradingView, vertical lines through all panes.

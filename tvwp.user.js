@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.32.2
+// @version      3.33.0
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.32.2';
+  const VERSION = '3.33.0';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2063,11 +2063,11 @@
     trend: { name: 'Trend Line', pts: 2, color: '#2962FF', width: 2 },
     rect:  { name: 'Rectangle', pts: 2, color: '#9C27B0', width: 1, fill: '#9C27B0', fillA: 0.2 },
     curve: { name: 'Curve', pts: 3, color: '#2962FF', width: 2 },
-    hl:    { name: 'Highlighter', pts: -1, color: '#F23645', width: 20, alpha: 0.25 },
+    hl:    { name: 'Highlighter', pts: -1, color: '#F23645', width: 20, alpha: 0.2 },
     long:  { name: 'Long Position', pts: 1, color: '#787B86', width: 1 },
     short: { name: 'Short Position', pts: 1, color: '#787B86', width: 1 },
     prange: { name: 'Price Range', pts: 2, color: '#2962FF', width: 1, fill: '#2962FF', fillA: 0.2 },
-    fib:   { name: 'Fib Retracement', pts: 2, color: '#787B86', width: 1 },
+    fib:   { name: 'Fib Retracement', pts: 2, color: '#787B86', width: 1, retired: true },   // removed from Wick (old ones still show and can be removed)
     fibext: { name: 'Trend-Based Fib Extension', pts: 3, clicks: 3, color: '#787B86', width: 1 }
   };
   // TradingView's Fib levels and colors (the ones switched on by default first)
@@ -2081,7 +2081,9 @@
     ['openPL', 'Open/closed PL', 1], ['qty', 'Qty', 1], ['rr', 'Risk/reward ratio', 1], ['slPrice', 'SL price offset', 1], ['slPct', 'SL percent offset', 1], ['slTicks', 'SL tick offset', 1], ['slAmt', 'SL amount', 1], ['slPL', 'SL PL', 0]];
   const PR_STATS = [['range', 'Price range', 1], ['pct', 'Percent change', 1], ['ticks', 'Change in pips', 1]];
   const statsOn = list => Object.fromEntries(list.map(([k, , on]) => [k, !!on]));
+  const HL_WIDTHS = [8, 12, 20, 32, 48, 64, 80, 96];   // TradingView's highlighter thicknesses
   const IS_POS = t => t === 'long' || t === 'short', IS_FIB = t => t === 'fib' || t === 'fibext';
+  const DR_LIVE = Object.keys(DRAW_TOOLS).filter(t => !DRAW_TOOLS[t].retired);   // tools you can pick
   // each tool's TradingView default style
   function drDefaults(type) {
     const T = DRAW_TOOLS[type], s = { color: T.color, width: T.width, dash: 'solid', lineA: 1 };
@@ -2093,7 +2095,7 @@
     if (type === 'cross') Object.assign(s, { priceLabel: true, timeLabel: true });
     if (type === 'curve') Object.assign(s, { extL: false, extR: false, bg: false });
     if (IS_POS(type)) Object.assign(s, { color: '#808080', stopColor: '#F23645', stopA: 0.2, targetColor: '#089981', targetA: 0.2, textColor: '#FFFFFF', textA: 1, fontSize: 12, compact: false, priceLabels: true, statsAlways: false,
-      acct: 50000, lot: 1, risk: 1, riskUnit: '%', leverage: 1, qtyPrec: 'default', posStats: statsOn(POS_STATS) });
+      acct: 50000, lot: 1, risk: 1, riskUnit: '%', leverage: 10000, qtyPrec: 'default', posStats: statsOn(POS_STATS) });
     if (type === 'prange') Object.assign(s, { fill: T.fill, fillA: T.fillA, bg: true, labelBg: true, labelColor: '#222222', labelA: 1, textColor: '#FFFFFF', textA: 1, fontSize: 12, extL: false, extR: false,
       prStats: statsOn(PR_STATS), ctColor: '#2962FF', ctA: 1, ctSize: 12, ctBold: false, ctItalic: false });
     if (IS_FIB(type)) Object.assign(s, { width: 2, levels: FIB_LEVELS.map(x => ({ ...x })), trend: true, trendColor: '#808080', trendA: 1, trendDash: 'dashed', trendWidth: 2, extL: false, extR: false, bg: true, fillA: 0.2, reverse: false, showPrices: true, showLevels: 'values', labelsH: 'left', labelsV: 'middle', fontSize: 12, oneColor: false });
@@ -2106,11 +2108,11 @@
     ['rect', /^(rectangle|LineToolRectangle)$/i], ['curve', /^(curve|LineToolBezierQuadro)$/i],
     ['hl', /^(highlighter|LineToolHighlighter)$/i],
     ['long', /^(long position|LineToolRiskRewardLong)$/i], ['short', /^(short position|LineToolRiskRewardShort)$/i],
-    ['prange', /^(price range|LineToolPriceRange)$/i], ['fib', /^(fib retracement|LineToolFibRetracement)$/i],
+    ['prange', /^(price range|LineToolPriceRange)$/i],
     ['fibext', /^(trend-based fib extension|LineToolTrendBasedFibExtension)$/i]
   ];
   // TradingView's hotkeys for these tools
-  const TV_TOOL_KEYS = { j: 'hray', v: 'vline', c: 'cross', t: 'trend', f: 'fib' };
+  const TV_TOOL_KEYS = { j: 'hray', v: 'vline', c: 'cross', t: 'trend' };
   const DASHES = { solid: [], dashed: [6, 5], dotted: [2, 3] };
 
   const DR = {
@@ -2382,6 +2384,7 @@
     if (k.tIn != null) { k.res = k.res || 'open'; k.pnl = (k.pOut - e) * dir * pv * qty; }
     return k;
   }
+  DR.defaults = t => drDefaults(t);   // read by the automated tests
   DR.calc = d => { const c = drCtx(); return c ? drPosCalc(c, d) : null; };   // read by the automated tests
   function drLabel(g, lines, cx, y, bg, fg, fs, where, border) {
     g.font = `${fs}px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif`;
@@ -2410,8 +2413,9 @@
         const qs = (+k.qty).toLocaleString(undefined, { maximumFractionDigits: 8 });
         const side = (name, D, ticks, amt, sign, P) => {
           const a = [st[P + 'Price'] ? drPx(D) : '', st[P + 'Pct'] ? `(${pct(D)}%)` : '', st[P + 'Ticks'] ? num(ticks) : ''].filter(Boolean).join(' ');
-          const b = [st[P + 'Amt'] ? (C ? '' : 'Amount: ') + drMoney(acct + sign * amt) : '', st[P + 'PL'] ? (C ? '' : 'PL: ') + drMoney(sign * amt) : ''].filter(Boolean).join(', ');
-          const t = [a, b].filter(Boolean).join(', ');
+          // TradingView: "Target: 700.00 (2.55%) 2,800, Amount: 50,500.00, PnL: 500.00"; compact = the same values separated by spaces
+          const b = [st[P + 'Amt'] ? (C ? '' : 'Amount: ') + drMoney(acct + sign * amt) : '', st[P + 'PL'] ? (C ? '' : 'PnL: ') + drMoney(sign * amt) : ''].filter(Boolean).join(C ? ' ' : ', ');
+          const t = [a, b].filter(Boolean).join(C ? ' ' : ', ');
           return t ? (C ? t : `${name}: ${t}`) : '';
         };
         const tl = side('Target', k.tpD, k.ticksT, k.tpAmt, 1, 'tp'), sl = side('Stop', k.slD, k.ticksS, k.slAmt, -1, 'sl');
@@ -2502,7 +2506,7 @@
   }
   function drPaint(g, c, d, W, H, state) {
     const G = drGeom(c, d, W, H);
-    const lineCol = d.type === 'hl' ? hexRgba(d.color, d.alpha ?? 0.25) : hexRgba(d.color, d.lineA ?? 1);
+    const lineCol = d.type === 'hl' ? hexRgba(d.color, d.alpha ?? 0.2) : hexRgba(d.color, d.lineA ?? 1);
     const w = +d.width || 1;
     g.save();
     g.lineCap = d.type === 'hl' ? 'round' : 'butt'; g.lineJoin = 'round';
@@ -2621,7 +2625,7 @@
   function drHost() { return indPaneEl(); }
   function drFrame() {
     DR.loop = false;
-    if (!drOn() || (!drVisible().length && !DR.tool && !DR.draft)) { if (DR.canvas) { DR.canvas.remove(); DR.canvas = null; } DR.sig = ''; drBarSync(); return; }
+    if (!drOn() || (!drVisible().length && !DR.tool && !DR.draft)) { if (DR.canvas) { DR.canvas.remove(); DR.canvas = null; } (DR.paneCv || []).forEach(x => x.remove()); DR.paneCv = []; DR.sig = ''; drBarSync(); return; }
     DR.loop = true; requestAnimationFrame(drFrame);
     const host = drHost(), c = drCtx();
     if (!host || !c) return;
@@ -2632,7 +2636,8 @@
       host.appendChild(DR.canvas); DR.sig = '';
     }
     const W = host.clientWidth, H = host.clientHeight, dpr = window.devicePixelRatio || 1;
-    const sig = [DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : ''].join('|');
+    const xPanes = drExtPanes(host);
+    const sig = [xPanes.map(p => p.clientWidth + 'x' + p.clientHeight).join(','), DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : ''].join('|');
     if (sig === DR.sig) return;
     DR.sig = sig;
     const cv = DR.canvas;
@@ -2641,9 +2646,216 @@
     const g = cv.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const list = drShown().sort((a, b) => (a.z || 0) - (b.z || 0));
-    for (const d of list) { try { drPaint(g, c, d, W, H, d.id === DR.sel ? 'sel' : d.id === DR.hover ? 'hover' : ''); } catch (e) {} }
+    for (const d of list) { try { const G = drPaint(g, c, d, W, H, d.id === DR.sel ? 'sel' : d.id === DR.hover ? 'hover' : ''); if (d.alert && d.alert.on && G) drBell(g, d, G, W, H); } catch (e) {} }
     if (DR.draft) try { drPaint(g, c, DR.draft, W, H, 'sel'); } catch (e) {}
+    try { drPaintPanes(c, list, xPanes); } catch (e) {}
     drBarSync();
+  }
+  /* Vertical Line "Extend": like TradingView, the line also runs through the indicator panes under the chart */
+  DR.paneCv = [];
+  function drExtPanes(host) {
+    if (!drShown().some(d => d.type === 'vline' && d.extendLine !== false)) return [];
+    const root = host.closest('.chart-container') || document;
+    return [...root.querySelectorAll('.chart-markup-table.pane .chart-gui-wrapper')].filter(p => p !== host);
+  }
+  function drPaintPanes(c, list, panes) {
+    DR.paneCv = DR.paneCv.filter(cv => { if (!panes.includes(cv.parentElement)) { cv.remove(); return false; } return true; });
+    const vl = list.filter(d => d.type === 'vline' && d.extendLine !== false), dpr = window.devicePixelRatio || 1;
+    for (const pane of panes) {
+      let cv = DR.paneCv.find(x => x.parentElement === pane);
+      if (!cv) {
+        cv = document.createElement('canvas'); cv.className = 'tvwp-draw-x';
+        Object.assign(cv.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '3' });
+        pane.appendChild(cv); DR.paneCv.push(cv);
+      }
+      const W = pane.clientWidth, H = pane.clientHeight;
+      if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr);
+      if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
+      const g = cv.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const d of vl) {
+        const x = drIdxToX(c, drTimeToIdx(c, d.pts[0].t));
+        if (!isFinite(x) || x < -5 || x > W + 5) continue;
+        g.strokeStyle = hexRgba(d.color, d.lineA ?? 1); g.lineWidth = +d.width || 1; g.setLineDash(DASHES[d.dash] || []);
+        const xx = Math.round(x) + ((+d.width || 1) % 2 ? 0.5 : 0);
+        g.beginPath(); g.moveTo(xx, 0); g.lineTo(xx, H); g.stroke();
+      }
+    }
+  }
+  /* ---- Alerts on Wick drawings (TradingView's conditions and triggers) ----
+     Wick checks them while a chart with that symbol is open in TradingView (Chrome or the desktop app). */
+  const ALERT_CONDS = {
+    line: [['cross', 'Crossing'], ['up', 'Crossing Up'], ['down', 'Crossing Down'], ['gt', 'Greater Than'], ['lt', 'Less Than']],
+    rect: [['enter', 'Entering Channel'], ['exit', 'Exiting Channel'], ['inside', 'Inside Channel'], ['outside', 'Outside Channel']],
+    vline: [['time', 'Time reached']],
+    pos: [['tp', 'Target reached'], ['sl', 'Stop reached'], ['entry', 'Entry reached']]
+  };
+  const ALERT_TRIG = [['once', 'Only once'], ['bar', 'Once per bar'], ['close', 'Once per bar close'], ['minute', 'Once per minute']];
+  const drAlertKind = t => t === 'rect' ? 'rect' : t === 'vline' ? 'vline' : IS_POS(t) ? 'pos' : (t === 'hray' || t === 'trend' || t === 'fibext') ? 'line' : null;
+  DR.aPrev = {}; DR.aClose = {};
+  function drLive() {
+    try {
+      const ms = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model().mainSeries(), b = ms.bars(), v = b.valueAt(b.lastIndex());
+      return v ? { t: v[0], h: v[2], l: v[3], c: v[4] } : null;
+    } catch (e) { return null; }
+  }
+  // the price (or band) a drawing's alert watches at bar time tNow; null when the drawing doesn't reach that time
+  function drAlertLevel(c, d, tNow) {
+    const P = d.pts;
+    if (d.type === 'hray') return tNow >= P[0].t - c.step ? { lv: P[0].p } : null;
+    if (d.type === 'trend') {
+      const i0 = drTimeToIdx(c, P[0].t), i1 = drTimeToIdx(c, P[1].t), iN = drTimeToIdx(c, tNow);
+      if (i1 === i0) return null;
+      const lo = Math.min(i0, i1), hi = Math.max(i0, i1), leftExt = i0 < i1 ? d.extL : d.extR, rightExt = i0 < i1 ? d.extR : d.extL;
+      if ((iN < lo && !leftExt) || (iN > hi + 0.5 && !rightExt)) return null;
+      return { lv: P[0].p + (P[1].p - P[0].p) * (iN - i0) / (i1 - i0) };
+    }
+    if (d.type === 'fibext' && P[2]) { const v = +((d.alert && d.alert.level) ?? 1); return { lv: P[2].p + (P[1].p - P[0].p) * v }; }
+    if (d.type === 'rect') {
+      const t0 = Math.min(P[0].t, P[1].t), t1 = Math.max(P[0].t, P[1].t);
+      return { lo: Math.min(P[0].p, P[1].p), hi: Math.max(P[0].p, P[1].p), inTime: (d.extL || tNow >= t0) && (d.extR || tNow <= t1 + c.step) };
+    }
+    if (IS_POS(d.type)) return { e: P[0].p, tp: P[1].p, sl: P[2].p };
+    return null;
+  }
+  function drAlertTest(d, L, p, pp, live, prevT) {
+    const A = d.alert, k = drAlertKind(d.type), cnd = A.cond;
+    if (k === 'vline') return live.t >= d.pts[0].t && (prevT == null || prevT < d.pts[0].t);
+    if (!L) return false;
+    const crossUp = v => pp != null && pp < v && p >= v, crossDn = v => pp != null && pp > v && p <= v;
+    if (k === 'line') return cnd === 'cross' ? crossUp(L.lv) || crossDn(L.lv) : cnd === 'up' ? crossUp(L.lv) : cnd === 'down' ? crossDn(L.lv) : cnd === 'gt' ? p > L.lv : cnd === 'lt' ? p < L.lv : false;
+    if (k === 'rect') {
+      const inn = L.inTime && p >= L.lo && p <= L.hi, was = pp != null && L.inTime && pp >= L.lo && pp <= L.hi;
+      return cnd === 'enter' ? pp != null && !was && inn : cnd === 'exit' ? pp != null && was && !inn : cnd === 'inside' ? inn : cnd === 'outside' ? !inn : false;
+    }
+    if (k === 'pos') {
+      const long = d.type === 'long';
+      if (cnd === 'tp') return long ? crossUp(L.tp) : crossDn(L.tp);
+      if (cnd === 'sl') return long ? crossDn(L.sl) : crossUp(L.sl);
+      if (cnd === 'entry') return crossUp(L.e) || crossDn(L.e);
+    }
+    return false;
+  }
+  const drCondName = d => { const k = drAlertKind(d.type); const f = (ALERT_CONDS[k] || []).find(x => x[0] === (d.alert || {}).cond); return f ? f[1] : ''; };
+  const drAlertDefaultMsg = d => `${d.sym} ${drCondName(d)} ${TOOL_TITLE[d.type] || ''}${d.type === 'fibext' ? ' ' + (d.alert.level ?? 1) : ''}`.replace(/\s+/g, ' ').trim();
+  function drAlertTick() {
+    if (!drOn()) return;
+    const sym = drSym();
+    const list = Object.values(DR.items).filter(d => d.alert && d.alert.on && d.sym === sym && drAlertKind(d.type));
+    if (!list.length) return;
+    const live = drLive(), c = drCtx();
+    if (!live || !c) return;
+    for (const d of list) {
+      const prev = DR.aPrev[d.id]; DR.aPrev[d.id] = { p: live.c, t: live.t };
+      const A = d.alert;
+      let p = live.c, pp = prev ? prev.p : null, tNow = live.t;
+      if (A.trig === 'close') {                       // only when a bar closes: the last two closes
+        if (!prev || prev.t === live.t) continue;
+        const before = DR.aClose[d.id]; DR.aClose[d.id] = prev.p;
+        p = prev.p; pp = before ?? null; tNow = prev.t;
+      }
+      let L = null; try { L = drAlertLevel(c, d, tNow); } catch (e) {}
+      if (!drAlertTest(d, L, p, pp, live, prev ? prev.t : null)) continue;
+      const now = Date.now();
+      if (A.trig === 'bar' && A.lastBar === live.t) continue;
+      if (A.trig === 'minute' && now - (A.lastAt || 0) < 60000) continue;
+      if (now - (A.lastAt || 0) < 3000) continue;
+      // a short random wait, then re-check: if the other window (Chrome / desktop app) already fired it, skip
+      const stampWas = A.lastAt || 0;
+      setTimeout(() => {
+        const cur = DR.items[d.id];
+        if (!cur || !cur.alert || !cur.alert.on || (cur.alert.lastAt || 0) !== stampWas) return;
+        cur.alert.lastAt = Date.now(); cur.alert.lastBar = live.t; cur.alert.count = (cur.alert.count || 0) + 1;
+        if (cur.alert.trig === 'once' || !cur.alert.trig) { cur.alert.on = false; cur.alert.done = true; }
+        drCommit(cur);
+        drAlertFire(cur, p);
+      }, Math.random() * 450);
+    }
+  }
+  function drAlertFire(d, price) {
+    const title = `Alert on ${d.sym}`, body = (d.alert.msg || drAlertDefaultMsg(d)) + ` · ${drPx(price)}`;
+    if (d.alert.sound !== false) playSound(S.draw.alertSound || 'tone:alarm');
+    drToast(title, body);
+    try { if (!WICK_HOME && 'Notification' in window && Notification.permission === 'granted' && !appAlive()) new Notification(title, { body, tag: 'wick-alert-' + d.id + '-' + d.alert.lastAt, silent: true }); } catch (e) {}
+    bridgeSend({ t: 'notify', key: d.id + ':' + Math.floor(d.alert.lastAt / 5000), title, body });
+  }
+  // TradingView-style alert pop-up on the chart (stays until you close it)
+  function drToast(title, body) {
+    if (!DR.ui) drBuildUi();
+    if (!DR.ui) return;
+    const box = DR.ui.$('#atoast');
+    const el = document.createElement('div'); el.className = 'toast';
+    el.innerHTML = `<div class="th">${SVG(UI_ICONS.alarm, 16)}<b></b><span class="sp"></span><button title="Close">${SVG(UI_ICONS.close, 14)}</button></div><div class="tb"></div><div class="tt"></div>`;
+    el.querySelector('b').textContent = title; el.querySelector('.tb').textContent = body;
+    el.querySelector('.tt').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    el.querySelector('button').onclick = () => el.remove();
+    box.prepend(el);
+    while (box.children.length > 5) box.lastElementChild.remove();
+  }
+  setInterval(() => { try { drAlertTick(); } catch (e) {} }, 500);
+  DR.alertTick = drAlertTick;   // read by the automated tests
+
+  // "Create alert" dialog, like TradingView's (Condition, Trigger, Message, Sound)
+  function drAlertDlg() {
+    const d = DR.items[DR.sel]; if (!d || !DR.ui) return;
+    const k = drAlertKind(d.type); if (!k) return;
+    const dlg = DR.ui.$('#dlg'), A = d.alert || {};
+    const conds = ALERT_CONDS[k], lv = d.type === 'fibext' ? (d.levels || []).filter(l => l.on) : null;
+    dlg.innerHTML = `<div class="dh"><span>${A.on || A.done ? 'Edit alert' : 'Create alert'} on ${d.sym}</span><span class="sp"></span><button id="aX" title="Close">${SVG(UI_ICONS.close)}</button></div>
+      <div class="db">
+        <div class="row"><span class="lb">Condition</span><select id="aC" style="flex:1">${conds.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></div>
+        ${lv ? `<div class="row"><span class="lb">Level</span><select id="aL" style="flex:1">${lv.map(l => `<option value="${l.v}">${l.v}</option>`).join('')}</select></div>` : ''}
+        <div class="row"><span class="lb">Drawing</span><span style="color:#a3a3a3">${TOOL_TITLE[d.type]}</span></div>
+        <div class="row"><span class="lb">Trigger</span><select id="aT" style="flex:1">${ALERT_TRIG.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></div>
+        <div class="row"><label style="width:auto"><input type="checkbox" id="aS"> Play sound</label></div>
+        <div class="sub">MESSAGE</div>
+        <textarea id="aM" style="height:70px"></textarea>
+        <div style="font-size:12px;color:#8c8c8c;margin-top:8px;line-height:1.4">Wick checks this while a ${d.sym} chart is open in TradingView (Chrome or the desktop app).</div>
+      </div>
+      <div class="df"><span class="sp"></span><button class="btn2" id="aCancel">Cancel</button><button class="btn2 pri" id="aOk">${A.on ? 'Save' : 'Create'}</button></div>`;
+    dlg.hidden = false; dlg.style.width = '420px';
+    const $a = q => dlg.querySelector(q);
+    $a('#aC').value = A.cond || conds[0][0];
+    if (lv) $a('#aL').value = String(A.level ?? (lv.find(l => l.v === 1) || lv[0] || {}).v);
+    $a('#aT').value = A.trig || 'once';
+    $a('#aS').checked = A.sound !== false;
+    const preview = () => drAlertDefaultMsg({ ...d, alert: { cond: $a('#aC').value, level: lv ? +$a('#aL').value : undefined } });
+    $a('#aM').value = A.msg || preview();
+    let edited = !!A.msg;
+    $a('#aM').oninput = () => { edited = true; };
+    const re = () => { if (!edited) $a('#aM').value = preview(); };
+    $a('#aC').onchange = re; if (lv) $a('#aL').onchange = re;
+    dlg.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') close(); };
+    dlg.onkeyup = e => e.stopPropagation();
+    const close = () => { dlg.hidden = true; dlg.style.width = ''; };
+    $a('#aX').onclick = close; $a('#aCancel').onclick = close;
+    $a('#aOk').onclick = () => {
+      const msg = $a('#aM').value.trim();
+      d.alert = { on: true, cond: $a('#aC').value, trig: $a('#aT').value, sound: $a('#aS').checked, msg: msg && msg !== preview() ? msg : '', created: Date.now(), lastAt: 0 };
+      if (lv) d.alert.level = +$a('#aL').value;
+      delete DR.aPrev[d.id]; delete DR.aClose[d.id];
+      drCommit(d); close(); drBarSync(true);
+      if ('Notification' in window && Notification.permission === 'default' && !appAlive()) { try { Notification.requestPermission(); } catch (e) {} }
+    };
+  }
+  // TradingView marks a drawing that has an alert with a small alarm clock
+  function drBell(g, d, G, W, H) {
+    let x, y;
+    if (d.type === 'hray' && G.P[0]) { x = W - 18; y = G.P[0][1]; }
+    else if (d.type === 'vline' && G.P[0]) { x = G.P[0][0]; y = 16; }
+    else if (d.type === 'rect' && G.box) { x = Math.min(W - 14, G.box[2]); y = G.box[1]; }
+    else if (G.pos) { x = Math.min(W - 14, G.pos.R); y = G.pos.yE; }
+    else if (G.fib && G.fib.levels.length) { const lv = G.fib.levels.find(l => l.v === +(d.alert.level ?? 1)) || G.fib.levels[G.fib.levels.length - 1]; x = Math.min(W - 14, G.fib.R); y = lv.y; }
+    else if (G.P[1]) { const p = G.P[0][0] > G.P[1][0] ? G.P[0] : G.P[1]; x = Math.min(W - 14, p[0]); y = p[1]; }
+    else return;
+    if (!isFinite(x) || !isFinite(y)) return;
+    x += 12; y -= 12;
+    g.save(); g.setLineDash([]);
+    g.fillStyle = '#1f1f1f'; g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = hexRgba(d.color || '#2962FF', 1); g.lineWidth = 1.5;
+    g.beginPath(); g.arc(x, y + 1, 5, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.moveTo(x, y - 1.5); g.lineTo(x, y + 1); g.lineTo(x + 2, y + 2.5); g.moveTo(x - 6, y - 4); g.lineTo(x - 4, y - 6); g.moveTo(x + 6, y - 4); g.lineTo(x + 4, y - 6); g.stroke();
+    g.restore();
   }
   function drKick() { DR.ver++; if (!DR.loop) { DR.loop = true; requestAnimationFrame(drFrame); } }
 
@@ -2902,10 +3114,10 @@
     'levels', 'trend', 'trendColor', 'trendA', 'trendDash', 'trendWidth', 'reverse', 'showPrices', 'showLevels', 'labelsH', 'labelsV', 'oneColor',
     'leverage', 'qtyPrec', 'posStats', 'prStats', 'ctColor', 'ctA', 'ctSize', 'ctBold', 'ctItalic', 'extendLine', 'textOrient'];
   // TradingView's floating toolbar buttons per tool: L line color, F background, F2 stop background, T text, W width, D style, A alert
-  const FTB_BTNS = { hray: 'L T W D A', vline: 'L T W D A', cross: 'L W D', curve: 'L W D', trend: 'L T W D A', rect: 'L F T W D A', hl: 'L',
+  const FTB_BTNS = { hray: 'L T W D A', vline: 'L T W D A', cross: 'L W D', curve: 'L W D', trend: 'L T W D A', rect: 'L F T W D A', hl: 'L W',
     prange: 'L F T W', fib: 'L W A', fibext: 'L W A', long: 'T F F2 A', short: 'T F F2 A' };
   // TradingView's Settings tabs for each tool
-  const DR_TABS = t => IS_POS(t) ? [['inputs', 'Inputs'], ['style', 'Style'], ['vis', 'Visibility']]
+  const DR_TABS = t => t === 'hl' ? [['style', 'Style'], ['vis', 'Visibility']] : IS_POS(t) ? [['inputs', 'Inputs'], ['style', 'Style'], ['vis', 'Visibility']]
     : (IS_FIB(t) || t === 'cross' || t === 'curve') ? [['style', 'Style'], ['coords', 'Coordinates'], ['vis', 'Visibility']]
     : [['style', 'Style'], ['text', 'Text'], ['coords', 'Coordinates'], ['vis', 'Visibility']];
   const pickStyle = d => { const o = {}; for (const k of STYLE_KEYS) if (d[k] !== undefined) o[k] = JSON.parse(JSON.stringify(d[k])); return o; };
@@ -2980,6 +3192,10 @@
       .ddb .car { color: #8c8c8c; font-size: 11px; }
       .mi { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 14px; cursor: pointer; font-size: 14px; }
       .mi:hover { background: #2e2e2e; }
+      .atoast { position: fixed; right: 64px; top: 64px; display: flex; flex-direction: column; gap: 8px; z-index: 5; font: 13px -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif; color: #dbdbdb; }
+      .toast { width: 300px; background: #1f1f1f; border: 1px solid #2e2e2e; border-left: 3px solid #2962FF; border-radius: 6px; padding: 10px 12px; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+      .toast .th { display: flex; align-items: center; gap: 8px; } .toast .th .sp { flex: 1; } .toast .th button { height: 22px; min-width: 22px; padding: 0; }
+      .toast .tb { margin-top: 6px; font-size: 14px; color: #ededed; line-height: 1.35; white-space: pre-wrap; } .toast .tt { margin-top: 4px; font-size: 11px; color: #8c8c8c; }
       .cust { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px solid #2e2e2e; }
       .cust i { width: 20px; height: 20px; border-radius: 3px; cursor: pointer; border: 1px solid rgba(255,255,255,.08); display: block; }
       .cust button { height: 22px; min-width: 22px; padding: 0; font-size: 18px; line-height: 1; color: #a3a3a3; }
@@ -2993,7 +3209,8 @@
       .pick .dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
       .pick .bar { position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
     </style>
-    <div class="bar" id="bar"><span class="grip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>${Object.keys(DRAW_TOOLS).map(t => `<button data-t="${t}" title="${DRAW_TOOLS[t].name} (Wick, unlimited)">${SVG(DRAW_ICONS[t])}</button>`).join('')}<span style="width:1px;height:22px;background:#2e2e2e;margin:0 3px"></span><button id="bMag" title="Magnet">${SVG(UI_ICONS.magnet)}</button><button id="bMagM" class="mcar" title="Magnet mode">${SVG('<path d="M8 10l4 4 4-4"/>')}</button><button id="bHide" title="Hide all Wick drawings">${SVG(UI_ICONS.eye)}</button><button id="bDel" title="Remove Wick drawings">${SVG(UI_ICONS.trash)}</button></div>
+    <div class="atoast" id="atoast"></div>
+    <div class="bar" id="bar"><span class="grip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>${DR_LIVE.map(t => `<button data-t="${t}" title="${DRAW_TOOLS[t].name} (Wick, unlimited)">${SVG(DRAW_ICONS[t])}</button>`).join('')}<span style="width:1px;height:22px;background:#2e2e2e;margin:0 3px"></span><button id="bMag" title="Magnet">${SVG(UI_ICONS.magnet)}</button><button id="bMagM" class="mcar" title="Magnet mode">${SVG('<path d="M8 10l4 4 4-4"/>')}</button><button id="bHide" title="Hide all Wick drawings">${SVG(UI_ICONS.eye)}</button><button id="bDel" title="Remove Wick drawings">${SVG(UI_ICONS.trash)}</button></div>
     <div class="ftb" id="ftb" hidden>
       <span class="grip" id="fGrip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>
       <button id="fTpl" title="Template">${SVG(UI_ICONS.tpl)}</button>
@@ -3005,7 +3222,7 @@
       <button id="fW" title="Line width"><span class="wtxt" id="fWTxt">— 1px</span></button>
       <button id="fDash" title="Line style"><span class="wtxt" id="fDashTxt">——</span></button>
       <button id="fSet" title="Settings">${SVG(UI_ICONS.gear)}</button>
-      <button id="fAlert" title="Alerts on Wick drawings aren't available yet" disabled>${SVG(UI_ICONS.alarm)}</button>
+      <button id="fAlert" title="Add alert">${SVG(UI_ICONS.alarm)}</button>
       <button id="fLock" title="Lock">${SVG(UI_ICONS.unlock)}</button>
       <button id="fDel" title="Remove">${SVG(UI_ICONS.trash)}</button>
       <button id="fMore" title="More">${SVG(UI_ICONS.more)}</button>
@@ -3041,16 +3258,21 @@
     const sel = () => DR.items[DR.sel];
     const edit = fn => { const d = sel(); if (!d) return; fn(d); drRemember(d); drCommit(d); drBarSync(true); };
     // Fib: the pen colors every level (TradingView's "Line tool colors")
-    $s('#fLine').onclick = e => drColorPop(e.currentTarget, () => [sel().color, sel().type === 'hl' ? (sel().alpha ?? .25) : (sel().lineA ?? 1)], (c, a) => edit(d => { d.color = c; if (d.type === 'hl') d.alpha = a; else d.lineA = a; if (IS_FIB(d.type)) (d.levels || []).forEach(l => { l.c = c; }); }));
+    $s('#fLine').onclick = e => drColorPop(e.currentTarget, () => [sel().color, sel().type === 'hl' ? (sel().alpha ?? .2) : (sel().lineA ?? 1)], (c, a) => edit(d => { d.color = c; if (d.type === 'hl') d.alpha = a; else d.lineA = a; if (IS_FIB(d.type)) (d.levels || []).forEach(l => { l.c = c; }); }));
     $s('#fFill').onclick = e => IS_POS(sel().type)
       ? drColorPop(e.currentTarget, () => [sel().targetColor || '#089981', sel().targetA ?? .2], (c, a) => edit(d => { d.targetColor = c; d.targetA = a; }))
       : drColorPop(e.currentTarget, () => [sel().fill || sel().color, sel().fillA ?? .2], (c, a) => edit(d => { d.fill = c; d.fillA = a; d.bg = true; }));
     $s('#fFill2').onclick = e => drColorPop(e.currentTarget, () => [sel().stopColor || '#F23645', sel().stopA ?? .2], (c, a) => edit(d => { d.stopColor = c; d.stopA = a; }));
     const textPop = e => drColorPop(e.currentTarget, () => [sel().textColor || sel().color, sel().textA ?? 1], (c, a) => edit(d => { d.textColor = c; d.textA = a; if (!d.text && DR_TABS(d.type).some(t => t[0] === 'text') && d.type !== 'prange') { drSettings('text'); } }));
     $s('#fText').onclick = textPop; $s('#fTextB').onclick = textPop;
-    $s('#fW').onclick = e => drMenu(e.currentTarget, [1, 2, 3, 4].map(w => [`<span style="display:inline-block;width:30px;border-top:${w}px solid #dbdbdb;margin-right:10px;vertical-align:middle"></span>${w}px`, () => edit(d => { d.width = w; })]));
+    $s('#fW').onclick = e => drMenu(e.currentTarget, sel().type === 'hl' ? HL_WIDTHS.map(w => [`${w}px`, () => edit(d => { d.width = w; })]) : [1, 2, 3, 4].map(w => [`<span style="display:inline-block;width:30px;border-top:${w}px solid #dbdbdb;margin-right:10px;vertical-align:middle"></span>${w}px`, () => edit(d => { d.width = w; })]));
     $s('#fDash').onclick = e => drMenu(e.currentTarget, [['solid', 'Line'], ['dashed', 'Dashed line'], ['dotted', 'Dotted line']].map(([v, n]) => [`<span style="display:inline-block;width:30px;border-top:2px ${v} #dbdbdb;margin-right:10px;vertical-align:middle"></span>${n}`, () => edit(d => { d.dash = v; })]));
     $s('#fSet').onclick = () => drSettings();
+    $s('#fAlert').onclick = e => {
+      const d = sel(); if (!d) return;
+      if (d.alert && d.alert.on) drMenu(e.currentTarget, [['Edit alert', drAlertDlg], ['Remove alert', () => { d.alert = { ...d.alert, on: false, removed: true }; drCommit(d); drBarSync(true); }]]);
+      else drAlertDlg();
+    };
     $s('#fLock').onclick = () => edit(d => { d.locked = !d.locked; });
     $s('#fDel').onclick = () => { if (DR.sel) drDelete(DR.sel); };
     $s('#fTpl').onclick = e => drTemplateMenu(e.currentTarget, sel(), st => edit(d => Object.assign(d, st)));
@@ -3175,7 +3397,7 @@
     let cur = TABS.some(t => t[0] === tab) ? tab : TABS[0][0];
     const live = () => { d.upd = Date.now(); DR.items[d.id] = d; drKick(); };
     const sw = (key, aKey, defA = 1) => `<span class="sw" data-c="${key}" data-a="${aKey}" data-da="${defA}"><i><b style="background:${hexRgba(d[key] || d.color, d[aKey] ?? defA)}"></b></i></span>`;
-    const lineSw = () => `<span class="sw" data-c="color" data-a="${d.type === 'hl' ? 'alpha' : 'lineA'}" data-da="${d.type === 'hl' ? .25 : 1}"><i><b style="background:${hexRgba(d.color, d.type === 'hl' ? (d.alpha ?? .25) : (d.lineA ?? 1))}"></b></i>${d.type === 'hl' ? '' : `<span class="ln" style="border-top-width:${Math.min(4, d.width || 1)}px;border-top-style:${d.dash || 'solid'}"></span>`}</span>`;
+    const lineSw = () => `<span class="sw" data-c="color" data-a="${d.type === 'hl' ? 'alpha' : 'lineA'}" data-da="${d.type === 'hl' ? .2 : 1}"><i><b style="background:${hexRgba(d.color, d.type === 'hl' ? (d.alpha ?? .2) : (d.lineA ?? 1))}"></b></i>${d.type === 'hl' ? '' : `<span class="ln" style="border-top-width:${Math.min(4, d.width || 1)}px;border-top-style:${d.dash || 'solid'}"></span>`}</span>`;
     const ext = () => `<select id="xExt"><option value="none">Don't extend</option><option value="left">Extend left</option><option value="right">Extend right</option><option value="both">Extend both</option></select>`;
     // TradingView's newer Extend control: a dropdown with "Extend lines left" / "Extend lines right" check boxes
     const extBtn = () => `<button class="ddb" id="xExtB">${d.extL && d.extR ? 'Extend both' : d.extL ? 'Extend left' : d.extR ? 'Extend right' : "Don't extend"}<span class="car">▾</span></button>`;
@@ -3236,7 +3458,7 @@
         <div class="row"><span class="lb">Line</span>${lineSw()}<span class="ep"><button id="xLE">${d.leftEnd === 'arrow' ? '←—' : '○—'}</button></span><span class="ep"><button id="xRE">${d.rightEnd === 'arrow' ? '—→' : '—○'}</button></span></div>
         <div class="row"><span class="lb">Extend</span>${ext()}</div>
         <div class="row"><label><input type="checkbox" id="xBg" ${d.bg ? 'checked' : ''}> Background</label>${sw('fill', 'fillA', .2)}</div>`;
-      if (t === 'hl') return `<div class="row"><span class="lb">Color</span>${lineSw()}</div><div class="row"><span class="lb">Width</span><select id="xHW">${[5, 10, 15, 20, 25, 30, 40].map(w => `<option value="${w}">${w}px</option>`).join('')}</select></div>`;
+      if (t === 'hl') return `<div class="row"><span class="lb">Line</span>${lineSw()}</div><div class="row"><span class="lb">Thickness</span><select id="xHW">${HL_WIDTHS.map(w => `<option value="${w}">${w}px</option>`).join('')}</select></div>`;
       return `<div class="row"><span class="lb">Line</span>${lineSw()}</div>` +
         (t === 'vline' ? `<div class="row"><label style="width:auto"><input type="checkbox" id="xExtL" ${d.extendLine !== false ? 'checked' : ''}> Extend</label></div>` : '') +
         (t === 'hray' || t === 'cross' ? `<div class="row"><label style="width:auto"><input type="checkbox" id="xPrice" ${d.priceLabel !== false ? 'checked' : ''}> Price label</label></div>` : '') +
@@ -3259,7 +3481,7 @@
       <div class="row"><span class="lb">Lot size</span><input type="number" id="xLot" step="any" value="${d.lot ?? 1}" style="width:110px"></div>
       <div class="row"><span class="lb">Risk</span><input type="number" id="xRisk" step="any" value="${d.risk ?? 1}" style="width:110px"><select id="xRU" style="min-width:80px"><option value="$">USD</option><option value="%">%</option></select></div>
       <div class="row"><span class="lb">Entry price</span><input type="text" id="xEP" style="width:110px"></div>
-      <div class="row"><span class="lb">Leverage</span><input type="number" id="xLev" step="any" value="${d.leverage ?? 1}" style="width:110px"></div>
+      <div class="row"><span class="lb">Leverage</span><input type="number" id="xLev" step="any" value="${d.leverage ?? 10000}" style="width:110px"></div>
       <div class="sub">PROFIT LEVEL</div>
       <div class="row"><span class="lb">Ticks</span><input type="number" id="xTT" step="1" style="width:110px"></div>
       <div class="row"><span class="lb">Price</span><input type="text" id="xTP" style="width:110px"></div>
@@ -3416,6 +3638,7 @@
     $s('#fText').hidden = !(B.has('T') && pos); $s('#fTextBar').style.background = tCol;      // positions: text first, like TradingView
     $s('#fTextB').hidden = !(B.has('T') && !pos); $s('#fTextBBar').style.background = tCol;
     $s('#fAlert').hidden = !B.has('A');
+    const aOn = !!(d.alert && d.alert.on); $s('#fAlert').classList.toggle('on', aOn); $s('#fAlert').title = aOn ? `Alert: ${drCondName(d)} (click to edit or remove)` : 'Add alert';
     $s('#fW').hidden = !B.has('W'); $s('#fWTxt').textContent = `— ${d.width || 1}px`;
     $s('#fDash').hidden = !B.has('D'); $s('#fDashTxt').innerHTML = `<span style="display:inline-block;width:22px;border-top:2px ${d.dash || 'solid'} currentColor;vertical-align:middle"></span>`;
     $s('#fLock').innerHTML = SVG(d.locked ? UI_ICONS.lock : UI_ICONS.unlock); $s('#fLock').title = d.locked ? 'Unlock' : 'Lock';
@@ -5554,7 +5777,7 @@
         <div class="pg-h">Wick drawings</div>
         ${item('Wick drawings', 'Show and draw Wick drawings.', '<input type="checkbox" id="dOn">')}
         <div class="hint" style="padding:2px 14px 10px">TradingView's free plan caps drawings per chart. Wick draws these itself, on its own layer over the chart, so they don't count toward that cap: draw as many as you like. They're pinned to price and time, look like TradingView's, and are shared between Chrome and the TradingView app.</div>
-        ${item("Use TradingView's buttons", "TradingView's buttons for these tools (Horizontal Ray, Vertical Line, Cross Line, Trend Line, Rectangle, Curve, Highlighter, Long / Short Position, Price Range, Fib Retracement, Trend-Based Fib Extension) and their hotkeys draw Wick's unlimited version.", '<input type="checkbox" id="dUseTv">', 'Turn off to get TradingView\'s own versions of these tools back (they count toward its cap).')}
+        ${item("Use TradingView's buttons", "TradingView's buttons for these tools (Horizontal Ray, Vertical Line, Cross Line, Trend Line, Rectangle, Curve, Highlighter, Long / Short Position, Price Range, Trend-Based Fib Extension) and their hotkeys draw Wick's unlimited version.", '<input type="checkbox" id="dUseTv">', 'Turn off to get TradingView\'s own versions of these tools back (they count toward its cap).')}
         ${item('Show the Wick drawing toolbar', 'A small bar on the chart with the same tools. Drag it by its handle.', '<input type="checkbox" id="dBar">')}
         <div class="item"><div class="txt"><b>TradingView buttons found</b><small id="dFound">—</small></div></div>
         <div class="item"><div class="txt"><b>How it works</b><small>Pick a tool, then click (or drag) on the chart. Click a drawing to select it: drag it or its handles, change color, width, style, fill, text, middle line and extend in the bar above it. Del removes it, Esc cancels.</small></div></div>
@@ -7208,7 +7431,7 @@
       $('#dList').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => sure(b, 'Remove', () => { drRemoveSym(b.dataset.rm); renderDrawPage(); }));
       $('#dClearSym').hidden = true;
       if (WICK_HOME) $('#dFound').textContent = 'Shown in TradingView (Chrome or the TradingView app).';
-      else { const f = drDetectTv(); $('#dFound').textContent = Object.keys(DRAW_TOOLS).map(t => `${DRAW_TOOLS[t].name} ${f[t] ? '✓' : '✗'}`).join(' · ') + (Object.keys(f).length < Object.keys(DRAW_TOOLS).length ? ' — tools with ✗ aren\'t on your toolbars right now (or have a different name); use Wick\'s toolbar for those.' : ''); }
+      else { const f = drDetectTv(); $('#dFound').textContent = DR_LIVE.map(t => `${DRAW_TOOLS[t].name} ${f[t] ? '✓' : '✗'}`).join(' · ') + (DR_LIVE.some(t => !f[t]) ? ' — tools with ✗ aren\'t on your toolbars right now (or have a different name); use Wick\'s toolbar for those.' : ''); }
     }
     $('#dOn').onchange = e => { S.draw.on = e.target.checked; save('draw'); drToolbarSync(); drKick(); };
     $('#dUseTv').onchange = e => { S.draw.useTv = e.target.checked; save('draw'); drMarkTvButtons(); };

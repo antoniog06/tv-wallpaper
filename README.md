@@ -30,9 +30,9 @@ The app updates itself (it checks GitHub Releases), and the Wick script inside T
 
 ## Drawings (unlimited)
 
-TradingView's free plan caps how many drawings a chart can have. Wick draws its own versions of these tools on its own layer over the chart, so they don't count toward that cap: **Horizontal Ray, Vertical Line, Cross Line, Trend Line, Rectangle, Curve, Highlighter, Long Position, Short Position, Price Range, Fib Retracement, Trend-Based Fib Extension**. They look like TradingView's (same default colors and handles), stay pinned to price and time when you scroll, zoom or change timeframe, and are kept per symbol and shared between Chrome and the TradingView app through the Wick app.
+TradingView's free plan caps how many drawings a chart can have. Wick draws its own versions of these tools on its own layer over the chart, so they don't count toward that cap: **Horizontal Ray, Vertical Line, Cross Line, Trend Line, Rectangle, Curve, Highlighter, Long Position, Short Position, Price Range, Trend-Based Fib Extension**. (Fib Retracement was removed from Wick; TradingView's own Fib Retracement button works as normal.) They look like TradingView's (same default colors and handles), stay pinned to price and time when you scroll, zoom or change timeframe, and are kept per symbol and shared between Chrome and the TradingView app through the Wick app.
 
-- TradingView's own buttons for these tools (and Alt+J / Alt+V / Alt+C / Alt+T / Alt+F / Alt+Shift+R) start Wick's version. Turn this off in **Drawings** to get TradingView's versions back.
+- TradingView's own buttons for these tools (and Alt+J / Alt+V / Alt+C / Alt+T / Alt+Shift+R) start Wick's version. Turn this off in **Drawings** to get TradingView's versions back.
 - Or use the small Wick drawing toolbar on the chart (drag it by its handle; hide it in Drawings).
 - Click a drawing to select it, and you get TradingView's floating toolbar: template, line color, background, text color (TradingView's palette with opacity), width, line style, settings, lock, remove, and More (clone, bring to front, send to back, hide). **Del** removes, **Esc** cancels.
 - Double-click a drawing (or the settings button) for TradingView's Settings dialog: **Style** (extend, border, middle line, background; trend line ends, middle point, price labels and stats), **Text** (color, size, bold, italic, alignment), **Coordinates** and **Visibility** (which timeframes it shows on). Cancel puts everything back.
@@ -40,13 +40,15 @@ TradingView's free plan caps how many drawings a chart can have. Wick draws its 
 - The Drawings page shows which of TradingView's buttons Wick found on your toolbars.
 - **Long / Short Position**: one click places it. Drag the entry, target, stop or right edge. Shows Target / Stop (points, %, ticks, amount), Qty, Risk/Reward and open or closed P&L once price trades through it. **Inputs** tab: account size, lot size, risk (% or USD), entry price, profit and stop level in ticks or price. Tick size and $ per tick come from your broker, or Wick's futures table (NQ, MNQ, ES, MGC…).
 - **Price Range**: change in points, % and ticks.
-- **Fib Retracement** and **Trend-Based Fib Extension** (3 clicks): TradingView's 24 levels and colors, trend line, extend, background, reverse, prices / levels / percents and label position.
+- **Trend-Based Fib Extension** (3 clicks): TradingView's 24 levels and colors, trend line, extend, background, reverse, prices / levels / percents and label position.
 - **Your drawings** (top of the Drawings page): how many Wick drawings you have on each symbol and what they are, with Open, Hide and Remove per symbol, plus Hide all / Remove all. It also shows how many of TradingView's own drawings are on the chart (those count toward its cap).
 - Wick's drawing toolbar has TradingView's **eye** (hide all Wick drawings) and **trash** (remove on this symbol / everywhere) at the end.
 - Colors: TradingView's palette, your **custom colors** (the **+** opens the hex / color square picker; Add saves it to the row) and opacity.
 - **Magnet** (Weak / Strong), like TradingView's: Weak snaps a point to the bar's open, high, low or close when you're within about 45 pixels of one (measured on TradingView); Strong always snaps. It's the same switch as TradingView's own magnet, and holding Ctrl flips it while you draw. The button is on Wick's drawing toolbar (the arrow picks Weak or Strong).
 - **Shift**, like TradingView: on a Trend Line the point snaps to horizontal, vertical or 45°; on a Rectangle a corner makes a perfect square and a side grows the other way by the same amount; on every drawing, Shift while moving it locks the move to straight sideways or straight up/down.
-- Coming next: Gann Box and Fixed Range Volume Profile.
+- **Alerts** on Wick drawings (the alarm button on the drawing's toolbar), with TradingView's conditions: Crossing / Crossing Up / Crossing Down / Greater Than / Less Than (lines, Fib Extension level), Entering / Exiting / Inside / Outside Channel (rectangle), Target / Stop / Entry reached (positions), Time reached (vertical line); triggers Only once / Once per bar / Once per bar close / Once per minute. You get a pop-up on the chart, a sound and a Windows notification. Wick checks them while a chart with that symbol is open in TradingView.
+- **Vertical Line → Extend** runs the line through the indicator panes too.
+- Highlighter matches TradingView (thickness 8–96 px, 20% red, Style + Visibility tabs).
 
 ## TradingView desktop app without the Wick app (PowerShell launcher)
 

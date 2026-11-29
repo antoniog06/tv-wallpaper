@@ -30,6 +30,7 @@ const tv = tradingView({ prefs: store.prefs, savePrefs, script, log, attach: l =
 const icon = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png'));
 const update = { state: 'idle', version: '', pct: 0, error: '' };
 const newsCache = { at: 0, body: null };
+const notified = new Map();
 let win = null, tray = null, server = null, quitting = false, toldTray = !!store.prefs.toldTray;
 
 /* ---------- window ---------- */
@@ -198,6 +199,15 @@ app.whenReady().then(async () => {
           return newsCache.body;
         },
         show: () => { log('window brought forward from TradingView'); showWindow(); },
+        // one Windows notification per alert, even if Chrome and the TradingView app both saw it
+        notify: m => {
+          const key = String(m.key || ''), now = Date.now();
+          if (key && notified.get(key) > now - 15000) return;
+          if (key) notified.set(key, now);
+          for (const [k, t] of notified) if (t < now - 60000) notified.delete(k);
+          try { if (Notification.isSupported()) { const n = new Notification({ title: String(m.title || 'Wick alert').slice(0, 120), body: String(m.body || '').slice(0, 300), icon }); n.on('click', () => tv.bringToFront && tv.bringToFront()); n.show(); } } catch (e) { log('notify failed: ' + e.message); }
+          log('alert: ' + (m.title || '') + ' — ' + (m.body || ''));
+        },
         command: async m => {
           if (m.name === 'theme') {
             titleBar = m.light ? { color: '#f6f7fb', symbolColor: '#3b3f4a', height: 52 } : { color: '#15171e', symbolColor: '#c9cdd6', height: 52 };
