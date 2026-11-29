@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.2
+// @version      3.34.3
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.2';
+  const VERSION = '3.34.3';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2099,7 +2099,7 @@
   function drDefaults(type) {
     const T = DRAW_TOOLS[type], s = { color: T.color, width: T.width, dash: 'solid', lineA: 1 };
     if (type === 'rect') Object.assign(s, { fill: T.fill, fillA: T.fillA, bg: true, border: true, mid: false, midDash: 'dashed', extL: false, extR: false, textV: 'inside', textH: 'left' });
-    if (type === 'trend') Object.assign(s, { stats: 'hidden', statsPos: 'right', textV: 'top', textH: 'right', fontSize: 12, extL: false, extR: false });
+    if (type === 'trend') Object.assign(s, { stats: 'hidden', statsPos: 'right', textV: 'top', textH: 'center', fontSize: 14, extL: false, extR: false });   // TradingView: text centered above the line, 14
     if (type === 'hl') s.alpha = T.alpha;
     if (type === 'hray') Object.assign(s, { priceLabel: true, textV: 'top', textH: 'center', fontSize: 12 });
     if (type === 'vline') Object.assign(s, { timeLabel: true, extendLine: true, textV: 'middle', textH: 'center', fontSize: 14, textOrient: 'vertical' });
@@ -2572,11 +2572,16 @@
     }
     g.strokeStyle = lineCol; g.lineWidth = w;
     g.setLineDash(d.type === 'hl' ? [] : (DASHES[d.dash] || []));
+    // Trend Line text, TradingView's way: rotated with the line; "Middle" text cuts a gap in the line
+    const TT = d.type === 'trend' && d.text && G.handles[1] ? drLineTextBox(g, d, G.handles[0], G.handles[1]) : null;
     if (!(d.type === 'rect' && d.border === false)) {
+      const gap = TT && TT.V2 === 'middle' && TT.lines.length % 2 === 1 && TT.lines[(TT.lines.length - 1) / 2].trim() !== '';
+      if (gap) { g.save(); g.beginPath(); g.rect(-20, -20, W + 40, H + 40); const q = drBoxCorners(TT); g.moveTo(q[0][0], q[0][1]); for (let i = 3; i >= 1; i--) g.lineTo(q[i][0], q[i][1]); g.closePath(); g.clip('evenodd'); }
       g.beginPath();
       for (const [a, b] of G.segs) { g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
       if (G.poly) G.poly.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
       g.stroke();
+      if (gap) g.restore();
     }
     g.setLineDash([]);
     // arrow ends (trend line, curve)
@@ -2594,8 +2599,9 @@
       const m = [(G.handles[0][0] + G.handles[1][0]) / 2, (G.handles[0][1] + G.handles[1][1]) / 2];
       g.beginPath(); g.arc(m[0], m[1], 3.5, 0, Math.PI * 2); g.fillStyle = lineCol; g.fill();
     }
+    if (TT) drLineText(g, d, TT);
     // text, with TradingView's alignment options
-    if (d.text && G.P[0] && d.type !== 'hl') {
+    else if (d.text && G.P[0] && d.type !== 'hl') {
       const fs = +d.fontSize || 14, lines = String(d.text).split('\n');
       g.font = `${d.italic ? 'italic ' : ''}${d.bold ? 'bold ' : ''}${fs}px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif`;
       g.fillStyle = hexRgba(d.textColor || d.color, d.textA ?? 1);
@@ -2650,6 +2656,39 @@
     drDrawHandles(g, d, G, state);
     g.restore();
     return G;
+  }
+
+  /* Line text exactly like TradingView's text renderer (read from its code):
+     anchor = left end / middle / right end of the line; box = text + font/3 padding on every side, lines font-size apart;
+     "Top" puts the box above the line, "Bottom" below, "Middle" on it; the whole box turns with the line's angle. */
+  const TV_FONT = '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif';
+  function drLineTextBox(g, d, A, B) {
+    const fs = +d.fontSize || 14, lines = String(d.text).split('\n'), pad = fs / 3;
+    g.font = `${d.italic ? 'italic ' : ''}${d.bold ? 'bold ' : ''}${fs}px ${TV_FONT}`;
+    const tw = Math.max(...lines.map(l => g.measureText(l).width));
+    let bw = Math.round(tw + 2 * pad); if (bw % 2) bw++;
+    const bh = fs * lines.length + 2 * pad;
+    const left = A[0] <= B[0] ? A : B, right = left === A ? B : A;
+    const H2 = d.textH || 'center', V2 = d.textV || 'top';
+    const anc = H2 === 'left' ? left : H2 === 'right' ? right : [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    const ang = right[0] === left[0] ? 0 : Math.atan((right[1] - left[1]) / (right[0] - left[0]));
+    const bx = H2 === 'left' ? 0 : H2 === 'right' ? -bw : -bw / 2;
+    const by = V2 === 'top' ? -bh : V2 === 'middle' ? -bh / 2 : 0;
+    return { fs, lines, pad, bw, bh, anc, ang, bx, by, H2, V2 };
+  }
+  function drBoxCorners(T) {
+    const c = Math.cos(T.ang), s2 = Math.sin(T.ang);
+    return [[T.bx, T.by], [T.bx + T.bw, T.by], [T.bx + T.bw, T.by + T.bh], [T.bx, T.by + T.bh]].map(([x, y]) => [T.anc[0] + x * c - y * s2, T.anc[1] + x * s2 + y * c]);
+  }
+  function drLineText(g, d, T) {
+    g.save();
+    g.translate(T.anc[0], T.anc[1]); g.rotate(T.ang);
+    g.font = `${d.italic ? 'italic ' : ''}${d.bold ? 'bold ' : ''}${T.fs}px ${TV_FONT}`;
+    g.fillStyle = hexRgba(d.textColor || d.color, d.textA ?? 1); g.textBaseline = 'middle';
+    g.textAlign = T.H2 === 'left' ? 'left' : T.H2 === 'right' ? 'right' : 'center';
+    const x = T.H2 === 'left' ? T.bx + T.pad : T.H2 === 'right' ? T.bx + T.bw - T.pad : T.bx + T.bw / 2;
+    T.lines.forEach((ln, i) => g.fillText(ln, x, T.by + T.pad + T.fs * i + T.fs / 2));
+    g.restore();
   }
 
   /* ---- hit testing (6 px, like TradingView) ---- */
@@ -3507,7 +3546,7 @@
     const extBtn = () => `<button class="ddb" id="xExtB">${d.extL && d.extR ? 'Extend both' : d.extL ? 'Extend left' : d.extR ? 'Extend right' : "Don't extend"}<span class="car">▾</span></button>`;
     const multiBtn = (id, list, key) => { const st = { ...statsOn(list), ...(d[key] || {}) }, on = list.filter(([k]) => st[k]).map(x => x[1]); return `<button class="ddb" id="${id}" style="min-width:170px;max-width:190px"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${on.join(', ') || 'None'}</span><span class="car">▾</span></button>`; };
     const lwBtns = () => `<button class="ddb" id="xLW" title="Thickness"><span style="display:inline-block;width:34px;border-top:${Math.min(4, d.width || 1)}px solid #dbdbdb"></span></button><button class="ddb" id="xLS" title="Line style"><span style="display:inline-block;width:22px;border-top:2px ${d.dash || 'solid'} #dbdbdb"></span></button>`;
-    const fsSel = () => `<select id="xFs" style="min-width:90px">${[10, 11, 12, 14, 16, 20, 24, 28, 32, 40].map(f => `<option value="${f}">${f}</option>`).join('')}</select>`;
+    const fsSel = () => `<select id="xFs" style="min-width:90px">${[8, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 40].map(f => `<option value="${f}">${f}</option>`).join('')}</select>`;
     const styleTab = () => {
       const t = d.type;
       if (IS_POS(t)) return `
@@ -3569,9 +3608,9 @@
         (t === 'vline' || t === 'cross' ? `<div class="row"><label style="width:auto"><input type="checkbox" id="xTime" ${d.timeLabel !== false ? 'checked' : ''}> Time label</label></div>` : '');
     };
     const textTab = () => d.type === 'hl' ? '<div class="row" style="color:#8c8c8c">The highlighter has no text.</div>' : d.type === 'prange' ? `
-      <div class="row" style="gap:8px">${sw('ctColor', 'ctA', 1)}<select id="xCs" style="min-width:90px">${[10, 11, 12, 14, 16, 20, 24, 28, 32, 40].map(f => `<option value="${f}">${f}</option>`).join('')}</select><button class="tbtn ${d.ctBold ? 'on' : ''}" id="xCB">B</button><button class="tbtn ${d.ctItalic ? 'on' : ''}" id="xCI" style="font-style:italic;font-weight:400">I</button></div>
+      <div class="row" style="gap:8px">${sw('ctColor', 'ctA', 1)}<select id="xCs" style="min-width:90px">${[8, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 40].map(f => `<option value="${f}">${f}</option>`).join('')}</select><button class="tbtn ${d.ctBold ? 'on' : ''}" id="xCB">B</button><button class="tbtn ${d.ctItalic ? 'on' : ''}" id="xCI" style="font-style:italic;font-weight:400">I</button></div>
       <textarea id="xTxt" placeholder="Add text"></textarea>` : `
-      <div class="row" style="gap:8px">${sw('textColor', 'textA', 1)}<select id="xFs" style="min-width:90px">${[10, 11, 12, 14, 16, 20, 24, 28, 32, 40].map(f => `<option value="${f}">${f}</option>`).join('')}</select><button class="tbtn ${d.bold ? 'on' : ''}" id="xB">B</button><button class="tbtn ${d.italic ? 'on' : ''}" id="xI" style="font-style:italic;font-weight:400">I</button></div>
+      <div class="row" style="gap:8px">${sw('textColor', 'textA', 1)}<select id="xFs" style="min-width:90px">${[8, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 40].map(f => `<option value="${f}">${f}</option>`).join('')}</select><button class="tbtn ${d.bold ? 'on' : ''}" id="xB">B</button><button class="tbtn ${d.italic ? 'on' : ''}" id="xI" style="font-style:italic;font-weight:400">I</button></div>
       <textarea id="xTxt" placeholder="Add text"></textarea>
       <div class="row"><span class="lb">Text alignment</span><select id="xTV">${d.type === 'rect' ? '<option value="inside">Inside</option><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>' : '<option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>'}</select><select id="xTH"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
       ${d.type === 'vline' ? '<div class="row"><span class="lb">Text orientation</span><select id="xTO"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></div>' : ''}`;

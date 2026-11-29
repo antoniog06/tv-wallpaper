@@ -1,1 +1,1 @@
-Wick 1.8.2 — Cross Line removed (that button is TradingView's crosshair).
+Wick 1.8.3 — trend line text drawn exactly like TradingView.
