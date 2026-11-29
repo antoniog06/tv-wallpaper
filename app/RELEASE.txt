@@ -1,1 +1,1 @@
-Wick 1.8.1 — typing in drawing dialogs no longer opens TradingView's symbol search.
+Wick 1.8.2 — Cross Line removed (that button is TradingView's crosshair).

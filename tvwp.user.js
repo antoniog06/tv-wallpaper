@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.1
+// @version      3.34.2
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.1';
+  const VERSION = '3.34.2';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2070,7 +2070,7 @@
   const DRAW_TOOLS = {
     hray:  { name: 'Horizontal Ray', pts: 1, color: '#2962FF', width: 1 },
     vline: { name: 'Vertical Line', pts: 1, color: '#2962FF', width: 1 },
-    cross: { name: 'Cross Line', pts: 1, color: '#2962FF', width: 1 },
+    cross: { name: 'Cross Line', pts: 1, color: '#2962FF', width: 1, retired: true },   // removed: that button is TradingView's crosshair (old ones still show)
     trend: { name: 'Trend Line', pts: 2, color: '#2962FF', width: 2 },
     rect:  { name: 'Rectangle', pts: 2, color: '#9C27B0', width: 1, fill: '#9C27B0', fillA: 0.2 },
     curve: { name: 'Curve', pts: 3, color: '#2962FF', width: 2 },
@@ -2115,7 +2115,7 @@
   // How TradingView names these tools on its buttons (labels / tooltips / internal names)
   const TV_TOOL_MATCH = [
     ['hray', /^(horizontal ray|LineToolHorzRay)$/i], ['vline', /^(vertical line|LineToolVertLine)$/i],
-    ['cross', /^(cross line|LineToolCrossLine)$/i], ['trend', /^(trend line|LineToolTrendLine)$/i],
+    ['trend', /^(trend line|LineToolTrendLine)$/i],
     ['rect', /^(rectangle|LineToolRectangle)$/i], ['curve', /^(curve|LineToolBezierQuadro)$/i],
     ['hl', /^(highlighter|LineToolHighlighter)$/i],
     ['long', /^(long position|LineToolRiskRewardLong)$/i], ['short', /^(short position|LineToolRiskRewardShort)$/i],
@@ -2123,8 +2123,8 @@
     ['fibext', /^(trend-based fib extension|LineToolTrendBasedFibExtension)$/i]
   ];
   // TradingView's hotkeys for these tools
-  const TV_TOOL_KEYS = { j: 'hray', v: 'vline', c: 'cross', t: 'trend' };
-  const DR_HERE = new Set(['hray', 'vline', 'cross']);   // TradingView's "draw … here" hotkeys
+  const TV_TOOL_KEYS = { j: 'hray', v: 'vline', t: 'trend' };
+  const DR_HERE = new Set(['hray', 'vline']);   // TradingView's "draw … here" hotkeys
   const DASHES = { solid: [], dashed: [6, 5], dotted: [2, 3] };
 
   const DR = {
@@ -5882,7 +5882,7 @@
         <div class="pg-h">Wick drawings</div>
         ${item('Wick drawings', 'Show and draw Wick drawings.', '<input type="checkbox" id="dOn">')}
         <div class="hint" style="padding:2px 14px 10px">TradingView's free plan caps drawings per chart. Wick draws these itself, on its own layer over the chart, so they don't count toward that cap: draw as many as you like. They're pinned to price and time, look like TradingView's, and are shared between Chrome and the TradingView app.</div>
-        ${item("Use TradingView's buttons", "TradingView's buttons for these tools (Horizontal Ray, Vertical Line, Cross Line, Trend Line, Rectangle, Curve, Highlighter, Long / Short Position, Price Range, Trend-Based Fib Extension) and their hotkeys draw Wick's unlimited version.", '<input type="checkbox" id="dUseTv">', 'Turn off to get TradingView\'s own versions of these tools back (they count toward its cap).')}
+        ${item("Use TradingView's buttons", "TradingView's buttons for these tools (Horizontal Ray, Vertical Line, Trend Line, Rectangle, Curve, Highlighter, Long / Short Position, Price Range, Trend-Based Fib Extension) and their hotkeys draw Wick's unlimited version.", '<input type="checkbox" id="dUseTv">', 'Turn off to get TradingView\'s own versions of these tools back (they count toward its cap).')}
         ${item('Show the Wick drawing toolbar', 'A small bar on the chart with the same tools. Drag it by its handle.', '<input type="checkbox" id="dBar">')}
         <div class="item"><div class="txt"><b>TradingView buttons found</b><small id="dFound">—</small></div></div>
         <div class="item"><div class="txt"><b>How it works</b><small>Pick a tool, then click (or drag) on the chart. Click a drawing to select it: drag it or its handles, change color, width, style, fill, text, middle line and extend in the bar above it. Del removes it, Esc cancels.</small></div></div>
