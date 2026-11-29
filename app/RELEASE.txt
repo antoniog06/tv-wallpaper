@@ -1,1 +1,1 @@
-Wick 1.6.0 — Shift on drawings works like TradingView.
+Wick 1.6.1 — Restart to update always installs the newest version.

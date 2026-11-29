@@ -144,18 +144,35 @@ function setupUpdater() {
   updater.autoDownload = true; updater.autoInstallOnAppQuit = true;
   updater.logger = { info: m => log('update: ' + m), warn: m => log('update warn: ' + m), error: m => log('update error: ' + m), debug: () => {} };
   const set = (o) => { Object.assign(update, o); refreshTray(); server && server.status(true); };
-  updater.on('checking-for-update', () => set({ state: 'checking' }));
-  updater.on('update-available', i => set({ state: 'downloading', version: i.version, pct: 0 }));
-  updater.on('update-not-available', () => set({ state: 'none' }));
+  updater.on('checking-for-update', () => { if (update.state !== 'ready' && !installing) set({ state: 'checking' }); });
+  updater.on('update-available', i => { if (update.state === 'ready' && update.version === i.version && !installing) return; set({ state: 'downloading', version: i.version, pct: 0 }); });
+  updater.on('update-not-available', () => { if (update.state !== 'ready' && !installing) set({ state: 'none' }); });
   updater.on('download-progress', p => set({ state: 'downloading', pct: p.percent }));
   updater.on('update-downloaded', i => {
-    set({ state: 'ready', version: i.version });
+    const again = update.state === 'ready' && update.version === i.version;
+    set({ state: 'ready', version: i.version, note: '' });
+    if (installing || again) return;
     if (Notification.isSupported()) { const n = new Notification({ title: `Wick ${i.version} is ready`, body: 'It installs when Wick restarts. Click to restart now.', icon }); n.on('click', installUpdate); n.show(); }
   });
-  updater.on('error', e => set({ state: 'error', error: String(e && e.message || e).split('\n')[0] }));
+  updater.on('error', e => { if (update.state === 'ready' && !installing) return; set({ state: 'error', error: String(e && e.message || e).split('\n')[0] }); });
 }
 function checkUpdate() { script.update(); if (updater) updater.checkForUpdates().catch(() => {}); else { update.state = 'none'; server && server.status(true); } }
-function installUpdate() { if (!updater || update.state !== 'ready') return; quitting = true; store.flush(); updater.quitAndInstall(true, true); }
+// Restart to update always installs the NEWEST release: if another one came out after the download, it's fetched first,
+// so missed updates take one restart instead of one per version.
+let installing = false;
+async function installUpdate() {
+  if (!updater || update.state !== 'ready' || installing) return;
+  installing = true;
+  const had = update.version;
+  try {
+    Object.assign(update, { state: 'downloading', pct: 0, note: 'Making sure this is the newest version…' }); refreshTray(); server && server.status(true);
+    const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => { t = setTimeout(() => r(null), ms); })]).finally(() => clearTimeout(t)); };
+    const res = await within(updater.checkForUpdates(), 20000);                 // offline? install what's already downloaded
+    if (res && res.downloadPromise) await within(res.downloadPromise, 10 * 60000);
+    log(`update: installing ${(res && res.updateInfo && res.updateInfo.version) || had} (had ${had} downloaded)`);
+  } catch (e) { log('update: newest-version check failed, installing ' + had + ': ' + (e && e.message)); }
+  quitting = true; store.flush(); updater.quitAndInstall(true, true);
+}
 
 /* ---------- start ---------- */
 app.on('second-instance', () => showWindow());
@@ -209,5 +226,6 @@ app.whenReady().then(async () => {
   setInterval(watchTradingView, 2500);
   script.update();
   setInterval(() => script.update(), 30 * 60000);
-  if (updater) { setTimeout(() => updater.checkForUpdates().catch(() => {}), 8000); setInterval(() => updater.checkForUpdates().catch(() => {}), 4 * 3600000); }
+  // check every 30 minutes; if a newer release appears while one is waiting, the newer one is downloaded and replaces it
+  if (updater) { setTimeout(() => updater.checkForUpdates().catch(() => {}), 8000); setInterval(() => { if (!installing) updater.checkForUpdates().catch(() => {}); }, 30 * 60000); }
 });
