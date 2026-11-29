@@ -1,1 +1,1 @@
-Wick 1.5.0 — Weak / Strong magnet for Wick drawings.
+Wick 1.5.1 — Weak magnet distance matched to TradingView (45 px).

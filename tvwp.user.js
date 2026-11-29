@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.31.0
+// @version      3.31.1
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.31.0';
+  const VERSION = '3.31.1';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2181,7 +2181,7 @@
   /* Magnet, like TradingView's: Weak snaps a point to the bar's open / high / low / close only when the mouse is near one,
      Strong always snaps to the nearest of them. Wick uses TradingView's own magnet switch, so both are always the same;
      holding Ctrl turns it on / off while you draw (TradingView does the same). */
-  const MAG_WEAK_PX = 20;
+  const MAG_WEAK_PX = 45;   // measured on TradingView: Weak snaps within ~43 px of an OHLC value, not at ~47 px
   function tvMagnet() { try { const A = window.TradingViewApi; if (A && typeof A.magnetEnabled === 'function') return A; } catch (e) {} return null; }
   function drMagnetMode() {
     const A = tvMagnet();
