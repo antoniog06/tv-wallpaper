@@ -45,6 +45,7 @@ TradingView's free plan caps how many drawings a chart can have. Wick draws its 
 - Wick's drawing toolbar has TradingView's **eye** (hide all Wick drawings) and **trash** (remove on this symbol / everywhere) at the end.
 - Colors: TradingView's palette, your **custom colors** (the **+** opens the hex / color square picker; Add saves it to the row) and opacity.
 - **Magnet** (Weak / Strong), like TradingView's: Weak snaps a point to the bar's open, high, low or close when you're within about 45 pixels of one (measured on TradingView); Strong always snaps. It's the same switch as TradingView's own magnet, and holding Ctrl flips it while you draw. The button is on Wick's drawing toolbar (the arrow picks Weak or Strong).
+- **Shift**, like TradingView: on a Trend Line the point snaps to horizontal, vertical or 45°; on a Rectangle a corner makes a perfect square and a side grows the other way by the same amount; on every drawing, Shift while moving it locks the move to straight sideways or straight up/down.
 - Coming next: Gann Box and Fixed Range Volume Profile.
 
 ## TradingView desktop app without the Wick app (PowerShell launcher)

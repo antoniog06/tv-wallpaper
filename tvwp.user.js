@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.31.1
+// @version      3.32.0
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.31.1';
+  const VERSION = '3.32.0';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2214,6 +2214,34 @@
     if (best == null || (drMagnetMode() === 'weak' && bd > MAG_WEAK_PX)) return pt;
     return { t: B.t[j], p: best };
   }
+  /* Shift, exactly like TradingView (read from its code):
+     - Trend Line: the point snaps to horizontal, vertical or 45° from the other end (nearest of the 8 directions, in screen pixels)
+     - Rectangle: corners make a perfect square from the opposite corner; a side handle grows / shrinks the other side by the same amount, centered
+     - every tool: moving the whole drawing locks to horizontal or vertical once you're 10 px away from where you grabbed it */
+  const SHIFT_45 = new Set(['trend']);
+  const sgn = v => v < 0 ? -1 : 1;
+  const drScr = (c, q) => [drIdxToX(c, drTimeToIdx(c, q.t)), drPY(c, q.p)];
+  const drFromScr = (c, x, y) => ({ t: drIdxToTime(c, drXToIdx(c, x)), p: drYP(c, y) });
+  function drSnap45(c, pt, an) {
+    const [ax, ay] = drScr(c, an), [px, py] = drScr(c, pt), dx = px - ax, dy = py - ay;
+    const k = Math.round(Math.atan2(dx, dy) / Math.PI * 4);
+    if (Math.abs(k) === 2) return { t: pt.t, p: an.p };                    // horizontal
+    if (k === 0 || Math.abs(k) === 4) return { t: an.t, p: pt.p };         // vertical
+    const l = Math.hypot(dx, dy) / Math.SQRT2;                             // 45°: same distance, on the diagonal, on a bar
+    const bi = Math.round(drXToIdx(c, ax + l * sgn(dx))), rx = Math.abs(drIdxToX(c, bi) - ax);
+    return { t: drIdxToTime(c, bi), p: drYP(c, ay + rx * sgn(dy)) };
+  }
+  function drSquare(c, pt, an) {
+    const [ax, ay] = drScr(c, an), [px, py] = drScr(c, pt), dx = px - ax, dy = py - ay, m = Math.max(Math.abs(dx), Math.abs(dy));
+    const bi = Math.round(drXToIdx(c, ax + m * sgn(dx))), rx = Math.abs(drIdxToX(c, bi) - ax);
+    return { t: drIdxToTime(c, bi), p: drYP(c, ay + rx * sgn(dy)) };
+  }
+  // the newest point while drawing, with Shift
+  function drShiftNew(c, d, pt, e) {
+    if (!e || !e.shiftKey || d.pts.length < 2) return pt;
+    const an = d.pts[d.pts.length - 2];
+    return d.type === 'rect' ? drSquare(c, pt, an) : SHIFT_45.has(d.type) ? drSnap45(c, pt, an) : pt;
+  }
   DR.snap = (x, y, ctrl) => { const c = drCtx(); return c ? drSnap(c, x, y, { ctrlKey: !!ctrl }) : null; };   // read by the automated tests
 
   /* ---- drawing ---- */
@@ -2708,17 +2736,18 @@
       const pt = free ? drPt(c, x, y) : drSnap(c, x, y, e);
       if (DR.drag.mode === 'create') {
         const d = DR.draft; if (!d) return;
-        if (d.type === 'hl') d.pts.push(pt); else d.pts[1] = pt;
+        if (d.type === 'hl') d.pts.push(pt); else d.pts[1] = drShiftNew(c, d, pt, e);
         drKick(); return;
       }
       const d = DR.items[DR.sel]; if (!d) return;
       if (DR.drag.mode === 'move') {
-        const dt = pt.t - DR.drag.start.t, dp = pt.p - DR.drag.start.p;
+        let dt = pt.t - DR.drag.start.t, dp = pt.p - DR.drag.start.p;
+        if (e.shiftKey) { const ax = Math.abs(x - DR.drag.x0), ay = Math.abs(y - DR.drag.y0); if (ax >= 10 || ay >= 10) { if (ax < ay) dt = 0; else dp = 0; } }
         d.pts = DR.drag.orig.map(q => ({ t: q.t + dt, p: q.p + dp }));
-      } else drHandle(d, DR.drag.h, pt, DR.drag.orig);
+      } else drHandle(d, DR.drag.h, pt, DR.drag.orig, e.shiftKey ? c : null);
       drKick(); return;
     }
-    if (DR.draft && DR.draft.placing && c) { const L = drLocal(e); if (L) { DR.draft.pts[DR.draft.pts.length - 1] = drSnap(c, L.x, L.y, e); drKick(); } return; }
+    if (DR.draft && DR.draft.placing && c) { const L = drLocal(e); if (L) { DR.draft.pts[DR.draft.pts.length - 1] = drShiftNew(c, DR.draft, drSnap(c, L.x, L.y, e), e); drKick(); } return; }
     // hover: TradingView shows handles and a pointer over a drawing
     const L = drLocal(e);
     const hit = L && c && !DR.tool ? drHit(c, L.x, L.y, L.W, L.H) : null;
@@ -2749,7 +2778,26 @@
     }
     drCommit(d); DR.sel = d.id; drSetTool(null);
   }
-  function drHandle(d, h, pt, orig) {
+  function drHandle(d, h, pt, orig, shiftC) {
+    if (d.type === 'rect' && shiftC) {
+      // Shift: corners square from the opposite corner; sides grow / shrink the other way by the same amount, centered
+      const c = shiftC, A = drScr(c, orig[0]), B = drScr(c, orig[1]);
+      let x0 = Math.min(A[0], B[0]), x1 = Math.max(A[0], B[0]), y0 = Math.min(A[1], B[1]), y1 = Math.max(A[1], B[1]);
+      const [px, py] = drScr(c, pt);
+      if (h <= 3) {
+        const opp = [[x1, y1], [x0, y1], [x0, y0], [x1, y0]][h], q = drSquare(c, pt, drFromScr(c, opp[0], opp[1]));
+        d.pts = [drFromScr(c, opp[0], opp[1]), q]; return;
+      }
+      if (h === 7) { const k = px - x0; x0 += k; y0 += k / 2; y1 -= k / 2; }
+      else if (h === 5) { const k = px - x1; x1 += k; y0 -= k / 2; y1 += k / 2; }
+      else if (h === 4) { const k = py - y0; y0 += k; x0 += k / 2; x1 -= k / 2; }
+      else if (h === 6) { const k = py - y1; y1 += k; x0 -= k / 2; x1 += k / 2; }
+      d.pts = [drFromScr(c, x0, y0), drFromScr(c, x1, y1)]; return;
+    }
+    if (shiftC && SHIFT_45.has(d.type) && orig.length >= 2) {
+      // Trend Line: the dragged end snaps to 0 / 45 / 90° from the other end
+      d.pts = orig.map(q => ({ ...q })); d.pts[h] = drSnap45(shiftC, pt, orig[h === 0 ? 1 : h - 1]); return;
+    }
     if (d.type === 'rect') {
       // corners 0-3, edge midpoints 4-7 (TradingView's 8 handles)
       const a = { ...orig[0] }, b = { ...orig[1] };

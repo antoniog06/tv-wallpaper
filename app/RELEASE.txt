@@ -1,1 +1,1 @@
-Wick 1.5.1 — Weak magnet distance matched to TradingView (45 px).
+Wick 1.6.0 — Shift on drawings works like TradingView.
