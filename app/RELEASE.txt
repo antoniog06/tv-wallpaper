@@ -1,1 +1,1 @@
-Wick 1.7.1 — Alt+J / Alt+V / Alt+C draw right at the mouse, like TradingView.
+Wick 1.8.0 — undo/redo and copy/cut/paste for drawings; magnet keys like TradingView.

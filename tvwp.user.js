@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.33.1
+// @version      3.34.0
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.33.1';
+  const VERSION = '3.34.0';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2124,7 +2124,43 @@
     try { const j = JSON.parse(localStorage.getItem('tvwp_drawings') || '{}'); DR.items = j.items || {}; DR.tomb = j.tomb || {}; } catch (e) {}
   }
   let drSaveT = 0;
+  /* Undo / redo for Wick drawings (Ctrl+Z / Ctrl+Y, like TradingView). Each saved change records what the drawings
+     looked like before and after. Changes that arrive from another window aren't recorded (they're that window's). */
+  DR.undo = []; DR.redo = []; DR.shadow = {}; DR.noHist = 0;
+  const drClone = o => o == null ? null : JSON.parse(JSON.stringify(o));
+  const drSame = (a, b) => { if (!a || !b) return a === b; const x = { ...a, upd: 0 }, y = { ...b, upd: 0 }; return JSON.stringify(x) === JSON.stringify(y); };
+  function drHistRecord(changed, deleted) {
+    const e = { b: {}, a: {}, t: Date.now() };
+    for (const r of changed) { const was = DR.shadow[r.id] || null; if (drSame(was, r)) continue; e.b[r.id] = drClone(was); e.a[r.id] = drClone(r); }
+    for (const id of deleted) { const was = DR.shadow[id]; if (!was) continue; e.b[id] = drClone(was); e.a[id] = null; }
+    if (!Object.keys(e.b).length) return;
+    DR.undo.push(e); if (DR.undo.length > 100) DR.undo.shift();
+    DR.redo = [];
+  }
+  function drRemapId(from, to) {
+    for (const st of [DR.undo, DR.redo]) for (const e of st) for (const side of ['b', 'a']) {
+      if (from in e[side]) { const r = e[side][from]; delete e[side][from]; if (r) r.id = to; e[side][to] = r; }
+    }
+  }
+  function drHistApply(e, useBefore) {
+    const target = useBefore ? e.b : e.a, changed = [], deleted = [];
+    for (const [id, rec] of Object.entries(target)) {
+      if (rec == null) { if (DR.items[id]) { delete DR.items[id]; DR.tomb[id] = Date.now(); deleted.push(id); if (DR.sel === id) DR.sel = null; } continue; }
+      let nid = id;
+      if (DR.tomb[id]) { nid = drNewId(); drRemapId(id, nid); }   // a removed drawing comes back as the same drawing with a new id (so every window takes it)
+      const r = drClone(rec); r.id = nid; r.upd = Date.now(); delete DR.tomb[nid];
+      DR.items[nid] = r; changed.push(r);
+    }
+    DR.noHist++; try { drSave(changed, deleted); } finally { DR.noHist--; }
+    drKick(); drBarSync(true);
+  }
+  function drUndo() { const e = DR.undo.pop(); if (!e) return false; drHistApply(e, true); DR.redo.push(e); return true; }
+  function drRedo() { const e = DR.redo.pop(); if (!e) return false; drHistApply(e, false); DR.undo.push(e); return true; }
+  DR.undoFn = drUndo; DR.redoFn = drRedo;
   function drSave(changed, deleted) {
+    if (!DR.noHist) drHistRecord(changed || [], deleted || []);
+    for (const r of changed || []) DR.shadow[r.id] = drClone(r);
+    for (const id of deleted || []) delete DR.shadow[id];
     clearTimeout(drSaveT);
     drSaveT = setTimeout(() => { try { localStorage.setItem('tvwp_drawings', JSON.stringify({ items: DR.items, tomb: DR.tomb })); } catch (e) {} }, 200);
     if (changed && changed.length) { bridgeSend({ t: 'dput', recs: changed }); bc && bc.postMessage({ type: 'drawings' }); }
@@ -2132,6 +2168,7 @@
     DR.ver++;
   }
   drLoad();
+  DR.shadow = drClone(DR.items) || {};
   window.__tvwpDraw = DR; window.__tvwpBridge = bridge;   // read by the automated tests
   const drOn = () => S.draw.on && !S.extras.allOff;
   const drSym = () => String(chartSymbol() || '').split(':').pop();
@@ -2203,10 +2240,13 @@
     if (A) { try { if (mode && typeof A.magnetMode === 'function') A.magnetMode().setValue(mode === 'strong' ? 1 : 0); A.magnetEnabled().setValue(!!on); } catch (e) {} }
     drToolbarSync();
   }
+  // TradingView: holding Shift while drawing / editing turns the magnet off; holding Ctrl flips it — and if the magnet
+  // was off, Ctrl gives you the STRONG magnet (whatever Weak / Strong is set to)
   function drSnap(c, x, y, e) {
     const pt = drPt(c, x, y);
-    let on = drMagnetOn();
-    if (e && (e.ctrlKey || e.metaKey)) on = !on;
+    let on = drMagnetOn(), mode = drMagnetMode();
+    if (e && e.shiftKey) return pt;
+    if (e && (e.ctrlKey || e.metaKey)) { if (on) on = false; else { on = true; mode = 'strong'; } }
     if (!on || !c.d || !c.d.t.length) return pt;
     const fi = Math.round(drXToIdx(c, x)), B = c.d;
     let j = fi - B.idx[0];
@@ -2214,7 +2254,7 @@
     if (j < 0) return pt;
     let best = null, bd = Infinity;
     for (const p of [B.o[j], B.h[j], B.l[j], B.c[j]]) { const dd = Math.abs(drPY(c, p) - y); if (dd < bd) { bd = dd; best = p; } }
-    if (best == null || (drMagnetMode() === 'weak' && bd > MAG_WEAK_PX)) return pt;
+    if (best == null || (mode === 'weak' && bd > MAG_WEAK_PX)) return pt;
     return { t: B.t[j], p: best };
   }
   /* Shift, exactly like TradingView (read from its code):
@@ -2245,7 +2285,7 @@
     const an = d.pts[d.pts.length - 2];
     return d.type === 'rect' ? drSquare(c, pt, an) : SHIFT_45.has(d.type) ? drSnap45(c, pt, an) : pt;
   }
-  DR.snap = (x, y, ctrl) => { const c = drCtx(); return c ? drSnap(c, x, y, { ctrlKey: !!ctrl }) : null; };   // read by the automated tests
+  DR.snap = (x, y, ctrl, shift) => { const c = drCtx(); return c ? drSnap(c, x, y, { ctrlKey: !!ctrl, shiftKey: !!shift }) : null; };   // read by the automated tests
 
   /* ---- drawing ---- */
   function hexRgba(hex, a) {
@@ -2768,7 +2808,7 @@
         if (!cur || !cur.alert || !cur.alert.on || (cur.alert.lastAt || 0) !== stampWas) return;
         cur.alert.lastAt = Date.now(); cur.alert.lastBar = live.t; cur.alert.count = (cur.alert.count || 0) + 1;
         if (cur.alert.trig === 'once' || !cur.alert.trig) { cur.alert.on = false; cur.alert.done = true; }
-        drCommit(cur);
+        DR.noHist++; try { drCommit(cur); } finally { DR.noHist--; }
         drAlertFire(cur, p);
       }, Math.random() * 450);
     }
@@ -3036,6 +3076,34 @@
     if (/INPUT|TEXTAREA|SELECT/.test(tag) || (e.target && e.target.isContentEditable)) return;
     if (e.key === 'Escape' && (DR.tool || DR.draft || DR.sel)) { swallow(e); DR.draft = null; DR.sel = null; drSetTool(null); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && DR.sel && !DR.drag) { swallow(e); drDelete(DR.sel); return; }
+    const mod = (e.ctrlKey || e.metaKey) && !e.altKey, k = (e.key || '').toLowerCase();
+    if (mod && !DR.drag) {
+      // Undo / redo: Wick takes it when its last change is newer than TradingView's last change, so both keep working
+      if ((k === 'z' && !e.shiftKey) || k === 'y' || (k === 'z' && e.shiftKey)) {
+        const redo = k === 'y' || e.shiftKey, st = redo ? DR.redo : DR.undo, top = st[st.length - 1];
+        if (top && top.t >= drTvUndoAt) { swallow(e); if (redo) drRedo(); else drUndo(); }
+        return;
+      }
+      // Copy / cut / paste: Wick takes it when a Wick drawing is selected (copy, cut) or was the last thing copied (paste)
+      if ((k === 'c' || k === 'x') && !e.shiftKey) {
+        const d = DR.items[DR.sel];
+        if (!d) { DR.tvClipAt = Date.now(); return; }
+        swallow(e);
+        DR.clip = drClone(d); DR.clipAt = Date.now();
+        try { localStorage.setItem('tvwp_draw_clip', JSON.stringify({ d: DR.clip, at: DR.clipAt })); } catch (err) {}
+        if (k === 'x') drDelete(d.id);
+        return;
+      }
+      if (k === 'v' && !e.shiftKey) {
+        let clip = DR.clip, at = DR.clipAt || 0;
+        try { const j = JSON.parse(localStorage.getItem('tvwp_draw_clip') || 'null'); if (j && j.at > at) { clip = j.d; at = j.at; } } catch (err) {}
+        if (!clip || at < (DR.tvClipAt || 0)) return;   // the last thing you copied was TradingView's: let it paste
+        swallow(e);
+        const n = drClone(clip); n.id = drNewId(); n.sym = drSym(); n.z = Date.now(); delete n.alert;
+        drCommit(n); DR.sel = n.id; drKick(); drBarSync(true);
+        return;
+      }
+    }
     // TradingView's tool hotkeys start Wick's version
     if (S.draw.useTv && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && TV_TOOL_KEYS[e.key.toLowerCase()]) {
       swallow(e);
@@ -3079,6 +3147,16 @@
   window.addEventListener('pointermove', drMove, true);
   window.addEventListener('pointerup', drUp, true);
   window.addEventListener('keydown', drKey, true);
+  let drTvUndoAt = 0, drTvUndoHooked = null;
+  setInterval(() => {
+    try {
+      const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model();
+      if (!m || m === drTvUndoHooked || typeof m.undoHistory !== 'function') return;
+      const h = m.undoHistory(), bump = () => { drTvUndoAt = Date.now(); };
+      h.undoStack().onChange().subscribe(null, bump); h.redoStack().onChange().subscribe(null, bump);
+      drTvUndoHooked = m;
+    } catch (e) {}
+  }, 2000);
   window.addEventListener('dblclick', e => {
     if (!drOn() || DR.tool) return;
     const L = drLocal(e), c = drCtx(); if (!L || !c) return;
@@ -3617,7 +3695,7 @@
     bar.querySelectorAll('button[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === DR.tool));
     // magnet button follows TradingView's own switch (on / off, weak / strong)
     const mb = DR.ui.$('#bMag'), mOn = drMagnetOn(), mMode = drMagnetMode(), mSt = mOn + mMode;
-    if (mb.dataset.st !== mSt) { mb.dataset.st = mSt; mb.innerHTML = SVG(mMode === 'strong' ? UI_ICONS.magnetStrong : UI_ICONS.magnet); mb.classList.toggle('on', mOn); mb.title = `${mMode === 'strong' ? 'Strong' : 'Weak'} Magnet: ${mOn ? 'on' : 'off'} (hold Ctrl to flip while drawing)`; }
+    if (mb.dataset.st !== mSt) { mb.dataset.st = mSt; mb.innerHTML = SVG(mMode === 'strong' ? UI_ICONS.magnetStrong : UI_ICONS.magnet); mb.classList.toggle('on', mOn); mb.title = `${mMode === 'strong' ? 'Strong' : 'Weak'} Magnet: ${mOn ? 'on' : 'off'} (hold Ctrl while drawing or dragging a point: ${mOn ? 'off' : 'Strong Magnet on'})`; }
     const hb = DR.ui.$('#bHide'), hid = !!S.draw.hideAll;
     if (hb.dataset.st !== String(hid)) { hb.dataset.st = String(hid); hb.innerHTML = SVG(hid ? UI_ICONS.eyeOff : UI_ICONS.eye); hb.title = hid ? 'Show all Wick drawings' : 'Hide all Wick drawings'; hb.classList.toggle('on', hid); }
   }
@@ -3680,8 +3758,8 @@
   /* ---- shared with the Wick app (and other tabs) ---- */
   function drApplyRemote(recs, ids) {
     let n = 0;
-    for (const r of recs || []) { const cur = DR.items[r.id]; if (DR.tomb[r.id] || (cur && (cur.upd || 0) >= (r.upd || 0))) continue; DR.items[r.id] = r; n++; }
-    for (const id of ids || []) { if (DR.items[id]) { delete DR.items[id]; n++; } DR.tomb[id] = DR.tomb[id] || Date.now(); if (DR.sel === id) DR.sel = null; }
+    for (const r of recs || []) { const cur = DR.items[r.id]; if (DR.tomb[r.id] || (cur && (cur.upd || 0) >= (r.upd || 0))) continue; DR.items[r.id] = r; DR.shadow[r.id] = drClone(r); n++; }
+    for (const id of ids || []) { if (DR.items[id]) { delete DR.items[id]; n++; } delete DR.shadow[id]; DR.tomb[id] = DR.tomb[id] || Date.now(); if (DR.sel === id) DR.sel = null; }
     if (n) { drSave(); drKick(); }
   }
 

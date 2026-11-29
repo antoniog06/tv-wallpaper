@@ -48,6 +48,8 @@ TradingView's free plan caps how many drawings a chart can have. Wick draws its 
 - **Shift**, like TradingView: on a Trend Line the point snaps to horizontal, vertical or 45°; on a Rectangle a corner makes a perfect square and a side grows the other way by the same amount; on every drawing, Shift while moving it locks the move to straight sideways or straight up/down.
 - **Alerts** on Wick drawings (the alarm button on the drawing's toolbar), with TradingView's conditions: Crossing / Crossing Up / Crossing Down / Greater Than / Less Than (lines, Fib Extension level), Entering / Exiting / Inside / Outside Channel (rectangle), Target / Stop / Entry reached (positions), Time reached (vertical line); triggers Only once / Once per bar / Once per bar close / Once per minute. You get a pop-up on the chart, a sound and a Windows notification. Wick checks them while a chart with that symbol is open in TradingView.
 - **Vertical Line → Extend** runs the line through the indicator panes too.
+- **Undo / redo** (Ctrl+Z / Ctrl+Y) and **copy / cut / paste** (Ctrl+C / Ctrl+X / Ctrl+V) work on Wick drawings. Wick only takes the key when its own change or copy was the most recent one, so TradingView's own undo and paste keep working too.
+- Magnet keys match TradingView: holding **Ctrl** while drawing or dragging a point flips the magnet (if it was off you get the Strong magnet); holding **Shift** turns it off.
 - Highlighter matches TradingView (thickness 8–96 px, 20% red, Style + Visibility tabs).
 
 ## TradingView desktop app without the Wick app (PowerShell launcher)
