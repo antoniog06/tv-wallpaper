@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.33.0
+// @version      3.33.1
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.33.0';
+  const VERSION = '3.33.1';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2113,6 +2113,7 @@
   ];
   // TradingView's hotkeys for these tools
   const TV_TOOL_KEYS = { j: 'hray', v: 'vline', c: 'cross', t: 'trend' };
+  const DR_HERE = new Set(['hray', 'vline', 'cross']);   // TradingView's "draw … here" hotkeys
   const DASHES = { solid: [], dashed: [6, 5], dotted: [2, 3] };
 
   const DR = {
@@ -2962,6 +2963,7 @@
     if (DR.draft && DR.draft.placing && c) { const L = drLocal(e); if (L) { DR.draft.pts[DR.draft.pts.length - 1] = drShiftNew(c, DR.draft, drSnap(c, L.x, L.y, e), e); drKick(); } return; }
     // hover: TradingView shows handles and a pointer over a drawing
     const L = drLocal(e);
+    DR.mouse = L ? { x: L.x, y: L.y, ev: { ctrlKey: e.ctrlKey, metaKey: e.metaKey } } : null;
     const hit = L && c && !DR.tool ? drHit(c, L.x, L.y, L.W, L.H) : null;
     const id = hit ? hit.d.id : null;
     if (L) L.host.style.cursor = DR.tool ? 'crosshair' : hit ? (hit.h >= 0 ? 'pointer' : 'move') : '';
@@ -3035,7 +3037,18 @@
     if (e.key === 'Escape' && (DR.tool || DR.draft || DR.sel)) { swallow(e); DR.draft = null; DR.sel = null; drSetTool(null); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && DR.sel && !DR.drag) { swallow(e); drDelete(DR.sel); return; }
     // TradingView's tool hotkeys start Wick's version
-    if (S.draw.useTv && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && TV_TOOL_KEYS[e.key.toLowerCase()]) { swallow(e); drSetTool(TV_TOOL_KEYS[e.key.toLowerCase()]); return; }
+    if (S.draw.useTv && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && TV_TOOL_KEYS[e.key.toLowerCase()]) {
+      swallow(e);
+      const t = TV_TOOL_KEYS[e.key.toLowerCase()], c = drCtx();
+      // TradingView: Alt+J / Alt+V / Alt+C draw the ray / vertical line / cross line right where the mouse is; Alt+T picks the tool
+      if (DR_HERE.has(t) && DR.mouse && c) {
+        drSetTool(null);
+        const d = drNew(t, [drSnap(c, DR.mouse.x, DR.mouse.y, DR.mouse.ev)]);
+        drCommit(d); DR.sel = d.id; drKick(); drBarSync(true);
+        return;
+      }
+      drSetTool(t); return;
+    }
     if (S.draw.useTv && e.altKey && e.shiftKey && !e.ctrlKey && e.key.toLowerCase() === 'r') { swallow(e); drSetTool('rect'); }
   }
   // TradingView's own buttons for these tools start Wick's version (so they don't use TradingView's drawing slots)

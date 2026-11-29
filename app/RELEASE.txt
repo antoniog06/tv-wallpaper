@@ -1,1 +1,1 @@
-Wick 1.7.0 — alerts on drawings, Fib Retracement removed, Highlighter and positions match TradingView, vertical lines through all panes.
+Wick 1.7.1 — Alt+J / Alt+V / Alt+C draw right at the mouse, like TradingView.
