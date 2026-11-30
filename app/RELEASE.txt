@@ -1,3 +1,5 @@
-Wick 1.8.5 — smoother magnet preview.
+Wick 1.8.6 — your TradingView drawing templates in Wick.
 
-The crosshair snap no longer lags behind the mouse: Wick now hands the snapped spot straight to TradingView's own crosshair update, so it moves in the same frame instead of being drawn twice on every mouse move.
+Your saved TradingView drawing templates (Trend Line, Rectangle, Curve, Long / Short Position, …) are copied into Wick by themselves, with their colors, text, middle line and position settings, and stay in step every few hours. Pick them from the template button on a Wick drawing's toolbar. Drawings page → "Copy from TradingView" copies them right away. TradingView's templates are only read, never changed or removed.
+
+Also: Rectangle text now defaults to TradingView's (centered inside, purple, 14) with its Top / Inside / Bottom options.

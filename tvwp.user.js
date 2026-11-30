@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.5
+// @version      3.34.6
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.5';
+  const VERSION = '3.34.6';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2098,7 +2098,7 @@
   // each tool's TradingView default style
   function drDefaults(type) {
     const T = DRAW_TOOLS[type], s = { color: T.color, width: T.width, dash: 'solid', lineA: 1 };
-    if (type === 'rect') Object.assign(s, { fill: T.fill, fillA: T.fillA, bg: true, border: true, mid: false, midDash: 'dashed', extL: false, extR: false, textV: 'inside', textH: 'left' });
+    if (type === 'rect') Object.assign(s, { fill: T.fill, fillA: T.fillA, bg: true, border: true, mid: false, midDash: 'dashed', extL: false, extR: false, textV: 'middle', textH: 'center', textColor: '#9C27B0', fontSize: 14 });   // TradingView: text centered inside, purple, 14
     if (type === 'trend') Object.assign(s, { stats: 'hidden', statsPos: 'right', textV: 'top', textH: 'center', fontSize: 14, extL: false, extR: false });   // TradingView: text centered above the line, 14
     if (type === 'hl') s.alpha = T.alpha;
     if (type === 'hray') Object.assign(s, { priceLabel: true, textV: 'top', textH: 'center', fontSize: 12 });
@@ -3480,7 +3480,7 @@
     };
     $s('#fLock').onclick = () => edit(d => { d.locked = !d.locked; });
     $s('#fDel').onclick = () => { if (DR.sel) drDelete(DR.sel); };
-    $s('#fTpl').onclick = e => drTemplateMenu(e.currentTarget, sel(), st => edit(d => Object.assign(d, st)));
+    $s('#fTpl').onclick = e => drTemplateMenu(e.currentTarget, sel(), st => edit(d => drApplyTpl(d, st)));
     $s('#fMore').onclick = e => {
       const d = sel(); if (!d) return;
       drMenu(e.currentTarget, [
@@ -3575,6 +3575,118 @@
     const f = k => { const kk = (k + h / 60) % 6; return v - v * s2 * Math.max(0, Math.min(kk, 4 - kk, 1)); };
     return '#' + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
   }
+  /* Your TradingView drawing templates, copied into Wick's (read-only on TradingView: nothing there is changed or
+     removed). Uses the same addresses TradingView's own template menu reads from. TradingView's setting names are turned
+     into Wick's. Copies are marked tv:true and kept in step on later copies; your own Wick templates are never replaced. */
+  const TV_TPL_TOOLS = { trend: 'LineToolTrendLine', rect: 'LineToolRectangle', curve: 'LineToolBezierQuadro', hray: 'LineToolHorzRay', vline: 'LineToolVertLine',
+    hl: 'LineToolHighlighter', long: 'LineToolRiskRewardLong', short: 'LineToolRiskRewardShort', prange: 'LineToolPriceRange', fibext: 'LineToolTrendBasedFibExtension' };
+  const TV_DASH = { 0: 'solid', 1: 'dotted', 2: 'dashed', 3: 'dashed', 4: 'dashed' };
+  // TradingView's vertical text value is the side the text box hangs from: "bottom" shows as Top, "top" shows as Bottom
+  const TV_VALIGN = { bottom: 'top', middle: 'middle', top: 'bottom' };
+  const TV_POS_IB = { tpPriceOffset: 'tpPrice', tpPercentOffset: 'tpPct', tpTickOffset: 'tpTicks', tpAmount: 'tpAmt', tpPL: 'tpPL', openClosePL: 'openPL', qty: 'qty',
+    riskRewardRatio: 'rr', slPriceOffset: 'slPrice', slPercentOffset: 'slPct', slTickOffset: 'slTicks', slAmount: 'slAmt', slPL: 'slPL' };
+  function tvCol(v) {
+    const p = parseColor(v); if (!p) return null;
+    return ['#' + p.slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join('').toUpperCase(), Math.round(p[3] * 10000) / 10000];
+  }
+  function tvTplToWick(type, P) {
+    const o = {}, has = k => P[k] !== undefined && P[k] !== null;
+    const col = (src, ck, ak) => { const c = has(src) && tvCol(P[src]); if (c) { o[ck] = c[0]; if (ak) o[ak] = c[1]; } };
+    col(has('linecolor') ? 'linecolor' : 'color', 'color', type === 'hl' ? 'alpha' : 'lineA');
+    if (has('linewidth')) o.width = +P.linewidth;
+    if (has('linestyle')) o.dash = TV_DASH[P.linestyle] || 'solid';
+    if (has('extendLeft')) o.extL = !!P.extendLeft;
+    if (has('extendRight')) o.extR = !!P.extendRight;
+    if (has('leftEnd')) o.leftEnd = P.leftEnd === 1 ? 'arrow' : 'normal';
+    if (has('rightEnd')) o.rightEnd = P.rightEnd === 1 ? 'arrow' : 'normal';
+    if (has('fillBackground')) o.bg = !!P.fillBackground;
+    col('backgroundColor', 'fill', 'fillA');
+    col(has('textcolor') ? 'textcolor' : 'textColor', 'textColor', 'textA');
+    if (has('fontsize') || has('fontSize')) o.fontSize = +(P.fontsize ?? P.fontSize);
+    if (has('bold')) o.bold = !!P.bold;
+    if (has('italic')) o.italic = !!P.italic;
+    if (has('horzLabelsAlign')) o.textH = P.horzLabelsAlign;
+    if (has('vertLabelsAlign')) o.textV = TV_VALIGN[P.vertLabelsAlign] || 'middle';
+    if (has('text')) o.text = String(P.text);
+    if (P.middleLine) {
+      const m = P.middleLine; o.mid = !!m.showLine;
+      const c = tvCol(m.lineColor); if (c) { o.midColor = c[0]; o.midA = c[1]; }
+      if (m.lineWidth != null) o.midWidth = +m.lineWidth;
+      if (m.lineStyle != null) o.midDash = TV_DASH[m.lineStyle] || 'dashed';
+    }
+    if (type === 'rect') o.border = true;
+    if (type === 'trend') {
+      if (has('showMiddlePoint')) o.midPoint = !!P.showMiddlePoint;
+      if (has('showPriceLabels')) o.priceLabels = !!P.showPriceLabels;
+      if (has('alwaysShowStats')) o.statsAlways = !!P.alwaysShowStats;
+      const anyStat = ['showPriceRange', 'showPercentPriceRange', 'showPipsPriceRange', 'showBarsRange', 'showDateTimeRange', 'showDistance', 'showAngle'].some(k => P[k]);
+      if (has('showPriceRange')) o.stats = anyStat ? 'values' : 'hidden';
+    }
+    if (type === 'hray' && has('showPrice')) o.priceLabel = !!P.showPrice;
+    if (type === 'vline' && has('showTime')) o.timeLabel = !!P.showTime;
+    if (IS_POS(type)) {
+      col('stopBackground', 'stopColor', 'stopA'); col('profitBackground', 'targetColor', 'targetA');
+      if (has('compact')) o.compact = !!P.compact;
+      if (has('showPriceLabels')) o.priceLabels = !!P.showPriceLabels;
+      if (has('alwaysShowStats')) o.statsAlways = !!P.alwaysShowStats;
+      if (has('accountSize')) o.acct = +P.accountSize;
+      if (has('lotSize')) o.lot = +P.lotSize;
+      if (has('risk')) o.risk = +P.risk;
+      if (has('riskDisplayMode')) o.riskUnit = P.riskDisplayMode === 'money' ? '$' : '%';
+      if (has('leverage')) o.leverage = +P.leverage;
+      if (has('qtyPrecision')) o.qtyPrec = P.qtyPrecision;
+      if (P.infoBlocks) { const st = statsOn(POS_STATS); for (const [k, w] of Object.entries(TV_POS_IB)) if (P.infoBlocks[k]) st[w] = !!P.infoBlocks[k].visible; o.posStats = st; }
+      if (+P.profitLevel > 0) o.tpTicks = +P.profitLevel;   // TradingView's target / stop distance, in ticks
+      if (+P.stopLevel > 0) o.slTicks = +P.stopLevel;
+    }
+    return o;
+  }
+  // put a template on a drawing (positions also take its target / stop distance, like TradingView)
+  function drApplyTpl(d, st) {
+    const { tpTicks, slTicks, ...rest } = st || {};
+    Object.assign(d, rest);
+    if (IS_POS(d.type) && d.pts && d.pts.length >= 3 && (tpTicks > 0 || slTicks > 0)) {
+      const tk = drSpec().tick || 0.25, up = d.type === 'long' ? 1 : -1, e = d.pts[0].p;
+      if (tpTicks > 0) d.pts[1] = { ...d.pts[1], p: drRound(e + up * tpTicks * tk, tk) };
+      if (slTicks > 0) d.pts[2] = { ...d.pts[2], p: drRound(e - up * slTicks * tk, tk) };
+    }
+  }
+  const tvTplHere = () => !WICK_HOME && (location.hostname === 'www.tradingview.com' || /^[a-z]{2}\.tradingview\.com$/.test(location.hostname));
+  async function drImportTvTemplates() {
+    if (!tvTplHere()) return { err: 'Open TradingView (Chrome or the TradingView app) to copy your templates.' };
+    const res = { added: 0, updated: 0, removed: 0, kept: [], per: {}, ok: 0 };
+    S.draw.templates = S.draw.templates || {};
+    for (const [type, tool] of Object.entries(TV_TPL_TOOLS)) {
+      let names;
+      try { const r = await fetch(`/drawing-templates/${tool}/`, { credentials: 'same-origin' }); if (!r.ok) continue; names = await r.json(); } catch (e) { continue; }
+      if (!Array.isArray(names)) continue;
+      res.ok++;
+      let list = (S.draw.templates[type] || []).slice();
+      const seen = new Set();
+      for (const n of names) {
+        try {
+          const r = await fetch(`/drawing-template/${tool}/?templateName=${encodeURIComponent(n)}`, { credentials: 'same-origin' });
+          if (!r.ok) continue;
+          const j = await r.json(), P = typeof j.content === 'string' ? JSON.parse(j.content) : j.content;
+          if (!P || typeof P !== 'object') continue;
+          seen.add(n);
+          const tpl = { name: n, style: tvTplToWick(type, P), tv: true }, i = list.findIndex(t => t.name === n);
+          if (i >= 0 && !list[i].tv) { res.kept.push(n); continue; }   // a Wick template you made with that name stays
+          if (i >= 0) { if (JSON.stringify(list[i]) !== JSON.stringify(tpl)) res.updated++; list[i] = tpl; } else { list.push(tpl); res.added++; }
+          res.per[type] = (res.per[type] || 0) + 1;
+        } catch (e) {}
+      }
+      // a copy whose TradingView template you deleted goes too (only copies, never your own Wick templates)
+      const before = list.length; list = list.filter(t => !t.tv || seen.has(t.name)); res.removed += before - list.length;
+      if (list.length) S.draw.templates[type] = list; else delete S.draw.templates[type];
+    }
+    if (!res.ok) return { err: "Couldn't reach your TradingView templates (signed out?)." };
+    S.draw.tvTplAt = Date.now(); save('draw');
+    return res;
+  }
+  DR.importTv = drImportTvTemplates; DR.tplToWick = tvTplToWick; DR.applyTpl = drApplyTpl;   // tests
+  // copied by themselves when a chart opens (at most every 6 hours), and from the Drawings page any time
+  setTimeout(() => { if (drOn() && tvTplHere() && Date.now() - (S.draw.tvTplAt || 0) > 6 * 3600e3) drImportTvTemplates().catch(() => {}); }, 9000);
   // Wick's own templates (separate from TradingView's: yours there aren't touched)
   function drTemplateMenu(anchor, d, applyStyle) {
     if (!d) return;
@@ -3583,7 +3695,7 @@
       ['Save drawing template as…', () => {
         const pop = drPopAt(anchor, `<div style="display:flex;gap:6px;align-items:center"><input type="text" id="tName" placeholder="Template name" style="width:180px"><button class="btn2 pri" id="tSave">Save</button></div>`);
         const inp = pop.querySelector('#tName'); inp.focus();
-        const go = () => { const n = inp.value.trim(); if (!n) return; S.draw.templates = S.draw.templates || {}; const arr = (S.draw.templates[d.type] = (S.draw.templates[d.type] || []).filter(t => t.name !== n)); arr.push({ name: n, style: pickStyle(d) }); save('draw'); pop.hidden = true; };
+        const go = () => { const n = inp.value.trim(); if (!n) return; S.draw.templates = S.draw.templates || {}; const arr = (S.draw.templates[d.type] = (S.draw.templates[d.type] || []).filter(t => t.name !== n)); arr.push({ name: n, style: { ...pickStyle(d), text: d.text || '' } }); save('draw'); pop.hidden = true; };
         pop.querySelector('#tSave').onclick = go; inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); }; inp.__tvwpKey = e => { if (e.key === 'Enter') go(); };
       }],
       ['Apply default drawing template', () => applyStyle(drDefaults(d.type))]
@@ -3675,7 +3787,7 @@
       <textarea id="xTxt" placeholder="Add text"></textarea>` : `
       <div class="row" style="gap:8px">${sw('textColor', 'textA', 1)}<select id="xFs" style="min-width:90px">${[8, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 32, 40].map(f => `<option value="${f}">${f}</option>`).join('')}</select><button class="tbtn ${d.bold ? 'on' : ''}" id="xB">B</button><button class="tbtn ${d.italic ? 'on' : ''}" id="xI" style="font-style:italic;font-weight:400">I</button></div>
       <textarea id="xTxt" placeholder="Add text"></textarea>
-      <div class="row"><span class="lb">Text alignment</span><select id="xTV">${d.type === 'rect' ? '<option value="inside">Inside</option><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>' : '<option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>'}</select><select id="xTH"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
+      <div class="row"><span class="lb">Text alignment</span><select id="xTV">${d.type === 'rect' ? (d.textV === 'inside' ? '<option value="inside">Inside top</option>' : '') + '<option value="top">Top</option><option value="middle">Inside</option><option value="bottom">Bottom</option>' : '<option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>'}</select><select id="xTH"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></div>
       ${d.type === 'vline' ? '<div class="row"><span class="lb">Text orientation</span><select id="xTO"><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select></div>' : ''}`;
     const coordTab = () => d.pts.slice(0, d.type === 'hl' ? 0 : 3).map((q, i) => {
       const dt = new Date(q.t * 1000), loc = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -3762,7 +3874,7 @@
         $d('#xTP').onchange = () => { const v = P($d('#xTP').value); if (isFinite(v)) d.pts[1].p = v; fill(); live(); };
         $d('#xSP').onchange = () => { const v = P($d('#xSP').value); if (isFinite(v)) d.pts[2].p = v; fill(); live(); };
       }
-      selp('#xTV', 'textV', d.type === 'rect' ? 'inside' : 'top'); selp('#xTH', 'textH', d.type === 'rect' ? 'left' : 'right');
+      selp('#xTV', 'textV', d.type === 'rect' ? 'middle' : 'top'); selp('#xTH', 'textH', d.type === 'rect' ? 'center' : 'right');
       const le = $d('#xLE'); if (le) le.onclick = () => { d.leftEnd = d.leftEnd === 'arrow' ? 'normal' : 'arrow'; live(); render(); };
       const re = $d('#xRE'); if (re) re.onclick = () => { d.rightEnd = d.rightEnd === 'arrow' ? 'normal' : 'arrow'; live(); render(); };
       const bB = $d('#xB'); if (bB) bB.onclick = () => { d.bold = !d.bold; live(); render(); };
@@ -3786,7 +3898,7 @@
         const k = cb.dataset.vk, upd = () => { d.vis = d.vis || {}; d.vis[k] = { on: cb.checked, lo: +dlg.querySelector(`[data-vlo="${k}"]`).value, hi: +dlg.querySelector(`[data-vhi="${k}"]`).value }; live(); };
         cb.onchange = upd; dlg.querySelector(`[data-vlo="${k}"]`).onchange = upd; dlg.querySelector(`[data-vhi="${k}"]`).onchange = upd;
       });
-      $d('#dTpl').onclick = e => drTemplateMenu(e.currentTarget, d, st => { Object.assign(d, st); live(); render(); });
+      $d('#dTpl').onclick = e => drTemplateMenu(e.currentTarget, d, st => { drApplyTpl(d, st); live(); render(); });
       $d('#dX').onclick = cancel; $d('#dCancel').onclick = cancel;
       $d('#dOk').onclick = () => { dlg.hidden = true; DR.ui.$('#pop').hidden = true; drRemember(d); drCommit(d); drBarSync(true); };
       const head = $d('#dHead');
@@ -5977,6 +6089,7 @@
         <div class="pg-h">Your drawings</div>
         <div class="item"><div class="txt"><b id="dCount">—</b><small id="dCountSub"></small></div><button class="btn" id="dHideAll">Hide all</button><button class="btn" id="dDelAll">Remove all</button></div>
         <div class="item" id="dTvRow" hidden><div class="txt"><b id="dTv">—</b><small>TradingView's own drawings count toward its cap (30 on the free plan, hidden ones and other symbols included). Wick's don't.</small></div></div>
+        <div class="item"><div class="txt"><b id="dTpl">Drawing templates</b><small id="dTplSub"></small></div><button class="btn" id="dTplCopy">Copy from TradingView</button></div>
         <div id="dList"></div>
         <button class="btn" id="dClearSym" hidden>Remove all on this symbol</button>
       </div>
@@ -7637,6 +7750,7 @@
       $('#dList').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { drHideSym(b.dataset.hs, !hid.has(b.dataset.hs)); renderDrawPage(); });
       $('#dList').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => sure(b, 'Remove', () => { drRemoveSym(b.dataset.rm); renderDrawPage(); }));
       $('#dClearSym').hidden = true;
+      drTplRow();
       if (WICK_HOME) $('#dFound').textContent = 'Shown in TradingView (Chrome or the TradingView app).';
       else { const f = drDetectTv(); $('#dFound').textContent = DR_LIVE.map(t => `${DRAW_TOOLS[t].name} ${f[t] ? '✓' : '✗'}`).join(' · ') + (DR_LIVE.some(t => !f[t]) ? ' — tools with ✗ aren\'t on your toolbars right now (or have a different name); use Wick\'s toolbar for those.' : ''); }
     }
@@ -7657,6 +7771,21 @@
       const sig = [Object.values(DR.items).map(d => d.sym).sort().join(), drSym(), S.draw.hideAll, (S.draw.hiddenSyms || []).join(), tvN].join('|');
       if (sig !== drPageSig) { if (drPageSig) renderDrawPage(); drPageSig = sig; }
     }, 1500);
+    function drTplRow(msg) {
+      const T = S.draw.templates || {}, n = Object.values(T).reduce((a, l) => a + l.length, 0), tvn = Object.values(T).reduce((a, l) => a + l.filter(t => t.tv).length, 0);
+      const per = Object.entries(T).filter(([, l]) => l.length).map(([t, l]) => `${l.length} ${TOOL_TITLE[t] || t}`).join(' · ');
+      $('#dTpl').textContent = `${n} drawing template${n === 1 ? '' : 's'} in Wick`;
+      $('#dTplSub').textContent = msg || ((per ? per + '. ' : '') + (tvn ? `${tvn} copied from your TradingView templates${S.draw.tvTplAt ? ' (' + new Date(S.draw.tvTplAt).toLocaleString() + ')' : ''}; they stay in step every few hours. ` : '') + 'Pick one from the template button on a drawing\'s toolbar. TradingView\'s own templates are only read, never changed.');
+      $('#dTplCopy').hidden = WICK_HOME;
+    }
+    $('#dTplCopy').onclick = async () => {
+      const b = $('#dTplCopy'); b.disabled = true; b.textContent = 'Copying…';
+      let r; try { r = await drImportTvTemplates(); } catch (e) { r = { err: String(e && e.message || e) }; }
+      b.disabled = false; b.textContent = 'Copy from TradingView';
+      if (r.err) return drTplRow(r.err);
+      const tot = Object.values(r.per).reduce((a, x) => a + x, 0);
+      drTplRow(`Copied ${tot} template${tot === 1 ? '' : 's'} (${r.added} new, ${r.updated} changed${r.removed ? ', ' + r.removed + ' removed' : ''})${r.kept.length ? '. Kept your own Wick template' + (r.kept.length > 1 ? 's' : '') + ' named ' + r.kept.join(', ') : ''}. Tools Wick doesn't have (e.g. Fib Retracement, Brush) keep theirs in TradingView.`);
+    };
     $('#dHideAll').onclick = () => { drHideAll(!S.draw.hideAll); renderDrawPage(); };
     $('#dDelAll').onclick = () => sure($('#dDelAll'), 'Remove all', () => { drRemoveAll(); renderDrawPage(); });
     $('#dClearSym').onclick = () => {
