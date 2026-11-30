@@ -1,3 +1,3 @@
-Wick 1.8.4 — magnet preview, like TradingView.
+Wick 1.8.5 — smoother magnet preview.
 
-With the magnet on and a drawing tool picked, TradingView's crosshair now jumps to the open / high / low / close your point will snap to as you skim over the candles — before you click. It also stays on the snapped point while you place a drawing or drag a point. Ctrl and Shift work the same as when drawing (Ctrl flips the magnet, Shift turns it off).
+The crosshair snap no longer lags behind the mouse: Wick now hands the snapped spot straight to TradingView's own crosshair update, so it moves in the same frame instead of being drawn twice on every mouse move.

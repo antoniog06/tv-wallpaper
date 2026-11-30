@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.4
+// @version      3.34.5
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.4';
+  const VERSION = '3.34.5';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2278,8 +2278,11 @@
   const drFromScr = (c, x, y) => ({ t: drIdxToTime(c, drXToIdx(c, x)), p: drYP(c, y) });
   /* Magnet preview, like TradingView: with a tool picked (before the first click), while placing and while dragging a point,
      TradingView's own crosshair (lines, price + time labels, OHLC legend) sits on the open / high / low / close the point
-     will snap to. Set after TradingView's own mouse handling so its raw-mouse crosshair doesn't overwrite it.
-     If TradingView's crosshair can't be reached, Wick draws a small snap dot instead. */
+     will snap to. Wick hooks TradingView's own crosshair update and hands it the snapped spot, so it's one update per mouse
+     move, in the same frame (no second redraw, no lag). While Wick drags a point TradingView sees no mouse moves, so Wick
+     moves the crosshair itself. If TradingView's crosshair can't be reached, Wick draws a small snap dot instead. */
+  DR.mods = { shiftKey: false, ctrlKey: false, metaKey: false };
+  const drMods = e => { DR.mods = { shiftKey: !!e.shiftKey, ctrlKey: !!e.ctrlKey, metaKey: !!e.metaKey }; };
   function drTvModel() {
     try {
       const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model();
@@ -2287,20 +2290,37 @@
       return mm && typeof mm.setCurrentPosition === 'function' ? mm : (m && typeof m.setCurrentPosition === 'function' ? m : null);
     } catch (e) { return null; }
   }
+  const drPreviewing = () => drOn() && !!DR.mouse && ((DR.tool && DR.tool !== 'hl') || (DR.draft && DR.draft.placing && DR.draft.type !== 'hl'));
+  function drXhHook() {
+    const mm = drTvModel();
+    if (!mm || mm.__wickXh) return mm;
+    const orig = mm.setCurrentPosition;
+    mm.setCurrentPosition = function (x, y, pane, ...rest) {
+      if (!DR.xhSelf && !this._isSettingsExternalPosition && drPreviewing()) {
+        try {
+          if (pane && pane === this.paneForSource(this.mainSeries())) {
+            const c = drCtx(), sp = c && drSnapPreview(c, x, y, DR.mods);
+            if (sp) { const [sx, sy] = drXY(c, sp); return orig.call(this, sx, sy, pane, ...rest); }
+          }
+        } catch (e) {}
+      }
+      return orig.call(this, x, y, pane, ...rest);
+    };
+    mm.__wickXh = orig;
+    return mm;
+  }
   function drCrosshairNow(c, pt) {
     const [x, y] = drXY(c, pt);
-    const mm = drTvModel();
-    if (mm) { try { mm.setCurrentPosition(x, y, mm.paneForSource(mm.mainSeries())); if (DR.snapMk) { DR.snapMk = null; drKick(); } return true; } catch (e) {} }
+    const mm = drXhHook();
+    if (mm) {
+      DR.xhSelf = true;
+      try { mm.setCurrentPosition(x, y, mm.paneForSource(mm.mainSeries())); if (DR.snapMk) { DR.snapMk = null; drKick(); } return true; } catch (e) {} finally { DR.xhSelf = false; }
+    }
     if (!DR.snapMk || DR.snapMk.x !== x || DR.snapMk.y !== y) { DR.snapMk = { x, y }; drKick(); }
     return false;
   }
-  function drCrosshairTo(c, pt) {
-    DR.xhPt = { c, pt };
-    if (DR.xhPend) return;
-    DR.xhPend = true;
-    setTimeout(() => { DR.xhPend = false; const q = DR.xhPt; DR.xhPt = null; if (q) drCrosshairNow(q.c, q.pt); }, 0);
-  }
-  function drCrosshairOff() { DR.xhPt = null; if (DR.snapMk) { DR.snapMk = null; drKick(); } }
+  const drCrosshairTo = (c, pt) => drCrosshairNow(c, pt);   // only used where TradingView doesn't see the mouse (Wick's drags)
+  function drCrosshairOff() { if (DR.snapMk) { DR.snapMk = null; drKick(); } }
   // the point the magnet would snap to under the mouse, or null when it wouldn't snap
   function drSnapPreview(c, x, y, e) {
     const raw = drPt(c, x, y), s = drSnap(c, x, y, e);
@@ -3060,6 +3080,7 @@
     drKick();
   }
   function drMove(e) {
+    drMods(e);
     if (!drOn()) return;
     const c = drCtx();
     if (DR.drag) {
@@ -3085,7 +3106,8 @@
     }
     if (DR.draft && DR.draft.placing && c) {
       const L = drLocal(e);
-      if (L) { const sp = drSnap(c, L.x, L.y, e); DR.draft.pts[DR.draft.pts.length - 1] = drShiftNew(c, DR.draft, sp, e); drCrosshairTo(c, sp); drKick(); }
+      DR.mouse = L ? { x: L.x, y: L.y, ev: { ctrlKey: e.ctrlKey, metaKey: e.metaKey } } : null;
+      if (L) { const sp = drSnap(c, L.x, L.y, e); DR.draft.pts[DR.draft.pts.length - 1] = drShiftNew(c, DR.draft, sp, e); if (!drXhHook()) drCrosshairNow(c, sp); drKick(); }
       return;
     }
     // hover: TradingView shows handles and a pointer over a drawing
@@ -3094,9 +3116,9 @@
     const hit = L && c && !DR.tool ? drHit(c, L.x, L.y, L.W, L.H) : null;
     const id = hit ? hit.d.id : null;
     if (L) L.host.style.cursor = DR.tool ? 'crosshair' : hit ? (hit.h >= 0 ? 'pointer' : 'move') : '';
-    // tool picked, nothing placed yet: show where the first point would land
-    if (DR.tool && DR.tool !== 'hl' && L && c) { const sp = drSnapPreview(c, L.x, L.y, e); if (sp) drCrosshairTo(c, sp); else drCrosshairOff(); }
-    else if (DR.snapMk || DR.xhPt) drCrosshairOff();
+    // tool picked, nothing placed yet: TradingView's crosshair (hooked above) shows where the first point would land
+    if (DR.tool && DR.tool !== 'hl' && L && c) { if (!drXhHook()) { const sp = drSnapPreview(c, L.x, L.y, e); if (sp) drCrosshairNow(c, sp); else drCrosshairOff(); } }
+    else if (DR.snapMk) drCrosshairOff();
     if (id !== DR.hover) { DR.hover = id; drKick(); }
   }
   function drUp(e) {
@@ -3161,6 +3183,7 @@
     else { d.pts = orig.map(q => ({ ...q })); d.pts[h] = pt; }
   }
   function drKey(e) {
+    drMods(e);
     if (!drOn()) return;
     const tgt = (typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target, tag = (tgt && tgt.tagName) || '';
     if (/INPUT|TEXTAREA|SELECT/.test(tag) || (tgt && tgt.isContentEditable)) return;
@@ -3237,6 +3260,7 @@
   window.addEventListener('pointermove', drMove, true);
   window.addEventListener('pointerup', drUp, true);
   window.addEventListener('keydown', drKey, true);
+  window.addEventListener('keyup', drMods, true);
   let drTvUndoAt = 0, drTvUndoHooked = null;
   setInterval(() => {
     try {
