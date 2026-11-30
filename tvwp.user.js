@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.6
+// @version      3.34.7
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.6';
+  const VERSION = '3.34.7';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2488,7 +2488,17 @@
   }
   DR.defaults = t => drDefaults(t);   // read by the automated tests
   DR.calc = d => { const c = drCtx(); return c ? drPosCalc(c, d) : null; };   // read by the automated tests
+  /* Label text that would vanish into its label (e.g. a template whose text color is the same as its target color, which
+     TradingView also draws unreadable) switches to white or black, whichever reads better. Readable colors are kept. */
+  function drLum(c) { const p = parseColor(c); if (!p) return null; const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(p[0]) + 0.7152 * f(p[1]) + 0.0722 * f(p[2]); }
+  function drReadable(fg, bg) {
+    const a = drLum(fg), b = drLum(bg); if (a == null || b == null) return fg;
+    const cr = (x, y) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    if (cr(a, b) >= 2) return fg;
+    return cr(1, b) >= cr(0, b) ? '#FFFFFF' : '#000000';
+  }
   function drLabel(g, lines, cx, y, bg, fg, fs, where, border) {
+    if (bg) fg = drReadable(fg, bg);
     g.font = `${fs}px -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, sans-serif`;
     const lh = fs + 5, w = Math.max(...lines.map(t => g.measureText(t).width)) + 14, h = lines.length * lh + 6;
     const top = where === 'above' ? y - h - 4 : where === 'below' ? y + 4 : y - h / 2, left = cx - w / 2;
@@ -2526,7 +2536,9 @@
         const mid = [l1, l2].filter(Boolean);
         if (tl) drLabel(g, [tl], cx, yT, hexRgba(d.targetColor || '#089981', 1), fg, fs, yT < yE ? 'above' : 'below');
         if (sl) drLabel(g, [sl], cx, yS, hexRgba(d.stopColor || '#F23645', 1), fg, fs, yS < yE ? 'above' : 'below');
-        if (mid.length) drLabel(g, mid, cx, yE, '#9598A1', fg, fs, 'center', '#D1D4DC');
+        // TradingView: the middle label is the line color, or the target / stop color once the trade is in profit / loss, with a white border
+        const midBg = k.res && k.pnl > 0 ? (d.targetColor || '#089981') : k.res && k.pnl < 0 ? (d.stopColor || '#F23645') : (d.color || '#787B86');
+        if (mid.length) drLabel(g, mid, cx, yE, hexRgba(midBg, 1), fg, fs, 'center', '#FFFFFF');
       }
       if (state && d.priceLabels !== false) {
         axisTag(g, drPx(k.e), W - 2, yE, hexRgba(d.color, 1));
@@ -3287,8 +3299,8 @@
     rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
     curve: '<path d="M4 18C8 4 16 4 20 18"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="18" r="1.6"/>',
     hl: '<path d="M5 19l4-1 10-10-3-3L6 15z"/><path d="M14 6l3 3"/>',
-    long: '<rect x="5" y="4" width="14" height="8"/><rect x="5" y="12" width="14" height="5" stroke-dasharray="2 2"/><path d="M3 12h18"/>',
-    short: '<rect x="5" y="7" width="14" height="5" stroke-dasharray="2 2"/><rect x="5" y="12" width="14" height="8"/><path d="M3 12h18"/>',
+    long: '<circle cx="5" cy="5" r="1.8"/><path d="M7 5h13"/><circle cx="5" cy="19" r="1.8"/><path d="M7 19h13"/><text x="13" y="15.6" font-size="10" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Arial, sans-serif">L</text>',
+    short: '<circle cx="5" cy="5" r="1.8"/><path d="M7 5h13"/><circle cx="5" cy="19" r="1.8"/><path d="M7 19h13"/><text x="13" y="15.6" font-size="10" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none" font-family="Arial, sans-serif">S</text>',
     prange: '<path d="M6 4h12M6 20h12M12 5v14M9 16l3 3 3-3"/>',
     fib: '<path d="M4 5h16M4 9h16M4 12h16M4 15.5h16M4 19h16"/><path d="M5 19L19 5" stroke-dasharray="2 2"/>',
     fibext: '<path d="M3 19l5-10 4 6" stroke-dasharray="2 2"/><path d="M12 5h9M12 9h9M12 13h9M12 17h9"/>'
