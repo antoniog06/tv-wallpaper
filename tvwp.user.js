@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.3
+// @version      3.34.4
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.3';
+  const VERSION = '3.34.4';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2276,6 +2276,36 @@
   const sgn = v => v < 0 ? -1 : 1;
   const drScr = (c, q) => [drIdxToX(c, drTimeToIdx(c, q.t)), drPY(c, q.p)];
   const drFromScr = (c, x, y) => ({ t: drIdxToTime(c, drXToIdx(c, x)), p: drYP(c, y) });
+  /* Magnet preview, like TradingView: with a tool picked (before the first click), while placing and while dragging a point,
+     TradingView's own crosshair (lines, price + time labels, OHLC legend) sits on the open / high / low / close the point
+     will snap to. Set after TradingView's own mouse handling so its raw-mouse crosshair doesn't overwrite it.
+     If TradingView's crosshair can't be reached, Wick draws a small snap dot instead. */
+  function drTvModel() {
+    try {
+      const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model();
+      const mm = m && typeof m.model === 'function' ? m.model() : m;
+      return mm && typeof mm.setCurrentPosition === 'function' ? mm : (m && typeof m.setCurrentPosition === 'function' ? m : null);
+    } catch (e) { return null; }
+  }
+  function drCrosshairNow(c, pt) {
+    const [x, y] = drXY(c, pt);
+    const mm = drTvModel();
+    if (mm) { try { mm.setCurrentPosition(x, y, mm.paneForSource(mm.mainSeries())); if (DR.snapMk) { DR.snapMk = null; drKick(); } return true; } catch (e) {} }
+    if (!DR.snapMk || DR.snapMk.x !== x || DR.snapMk.y !== y) { DR.snapMk = { x, y }; drKick(); }
+    return false;
+  }
+  function drCrosshairTo(c, pt) {
+    DR.xhPt = { c, pt };
+    if (DR.xhPend) return;
+    DR.xhPend = true;
+    setTimeout(() => { DR.xhPend = false; const q = DR.xhPt; DR.xhPt = null; if (q) drCrosshairNow(q.c, q.pt); }, 0);
+  }
+  function drCrosshairOff() { DR.xhPt = null; if (DR.snapMk) { DR.snapMk = null; drKick(); } }
+  // the point the magnet would snap to under the mouse, or null when it wouldn't snap
+  function drSnapPreview(c, x, y, e) {
+    const raw = drPt(c, x, y), s = drSnap(c, x, y, e);
+    return s.t === raw.t && s.p === raw.p ? null : s;
+  }
   function drSnap45(c, pt, an) {
     const [ax, ay] = drScr(c, an), [px, py] = drScr(c, pt), dx = px - ax, dy = py - ay;
     const k = Math.round(Math.atan2(dx, dy) / Math.PI * 4);
@@ -2728,7 +2758,7 @@
     }
     const W = host.clientWidth, H = host.clientHeight, dpr = window.devicePixelRatio || 1;
     const xPanes = drExtPanes(host);
-    const sig = [xPanes.map(p => p.clientWidth + 'x' + p.clientHeight).join(','), DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : ''].join('|');
+    const sig = [xPanes.map(p => p.clientWidth + 'x' + p.clientHeight).join(','), DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : '', DR.snapMk ? DR.snapMk.x + ',' + DR.snapMk.y : ''].join('|');
     if (sig === DR.sig) return;
     DR.sig = sig;
     const cv = DR.canvas;
@@ -2739,6 +2769,7 @@
     const list = drShown().sort((a, b) => (a.z || 0) - (b.z || 0));
     for (const d of list) { try { const G = drPaint(g, c, d, W, H, d.id === DR.sel ? 'sel' : d.id === DR.hover ? 'hover' : ''); if (d.alert && d.alert.on && G) drBell(g, d, G, W, H); } catch (e) {} }
     if (DR.draft) try { drPaint(g, c, DR.draft, W, H, 'sel'); } catch (e) {}
+    if (DR.snapMk && DR.tool) { g.beginPath(); g.arc(DR.snapMk.x, DR.snapMk.y, 4, 0, Math.PI * 2); g.fillStyle = '#2962FF'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#ffffff'; g.stroke(); }
     try { drPaintPanes(c, list, xPanes); } catch (e) {}
     drBarSync();
   }
@@ -3038,6 +3069,7 @@
       if (Math.hypot(x - DR.drag.x0, y - DR.drag.y0) > 3) DR.drag.moved = true;
       const free = DR.drag.mode === 'move' || (DR.draft && DR.draft.type === 'hl' && DR.drag.mode === 'create');
       const pt = free ? drPt(c, x, y) : drSnap(c, x, y, e);
+      drCrosshairTo(c, pt);   // TradingView doesn't see this drag, so Wick keeps its crosshair on the point
       if (DR.drag.mode === 'create') {
         const d = DR.draft; if (!d) return;
         if (d.type === 'hl') d.pts.push(pt); else d.pts[1] = drShiftNew(c, d, pt, e);
@@ -3051,13 +3083,20 @@
       } else drHandle(d, DR.drag.h, pt, DR.drag.orig, e.shiftKey ? c : null);
       drKick(); return;
     }
-    if (DR.draft && DR.draft.placing && c) { const L = drLocal(e); if (L) { DR.draft.pts[DR.draft.pts.length - 1] = drShiftNew(c, DR.draft, drSnap(c, L.x, L.y, e), e); drKick(); } return; }
+    if (DR.draft && DR.draft.placing && c) {
+      const L = drLocal(e);
+      if (L) { const sp = drSnap(c, L.x, L.y, e); DR.draft.pts[DR.draft.pts.length - 1] = drShiftNew(c, DR.draft, sp, e); drCrosshairTo(c, sp); drKick(); }
+      return;
+    }
     // hover: TradingView shows handles and a pointer over a drawing
     const L = drLocal(e);
     DR.mouse = L ? { x: L.x, y: L.y, ev: { ctrlKey: e.ctrlKey, metaKey: e.metaKey } } : null;
     const hit = L && c && !DR.tool ? drHit(c, L.x, L.y, L.W, L.H) : null;
     const id = hit ? hit.d.id : null;
     if (L) L.host.style.cursor = DR.tool ? 'crosshair' : hit ? (hit.h >= 0 ? 'pointer' : 'move') : '';
+    // tool picked, nothing placed yet: show where the first point would land
+    if (DR.tool && DR.tool !== 'hl' && L && c) { const sp = drSnapPreview(c, L.x, L.y, e); if (sp) drCrosshairTo(c, sp); else drCrosshairOff(); }
+    else if (DR.snapMk || DR.xhPt) drCrosshairOff();
     if (id !== DR.hover) { DR.hover = id; drKick(); }
   }
   function drUp(e) {
