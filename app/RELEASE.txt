@@ -1,5 +1,5 @@
-Wick 1.8.7 — Long / Short Position fixes.
+Wick 1.8.8 — handles and buttons like TradingView.
 
-- Labels stay readable: when a template's text color matches the label color (your "tp" template: blue text on the blue target label), the text switches to white or black.
-- The middle label (Qty / Risk/reward) now uses the line color, or the target / stop color once the trade is in profit / loss, with a white border, like TradingView.
-- Wick's toolbar shows L for Long Position and S for Short Position.
+- Grab a side or corner without selecting first: like TradingView, a drawing's handles work as soon as the mouse is on them (within 8 px), so dragging one side no longer moves the whole drawing.
+- Handles look like TradingView's: blue rings filled with the chart background, rounded squares on rectangle sides and the position's target / stop / right edge, a soft ring on the one under the mouse, and the one you're dragging hides. The mouse shows the matching resize arrows.
+- Wick's toolbar uses TradingView's own icons (read from TradingView as it runs), including its magnet icon.

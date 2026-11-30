@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.7
+// @version      3.34.8
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.7';
+  const VERSION = '3.34.8';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2603,16 +2603,39 @@
     }
     return false;
   }
+  /* Handles exactly like TradingView's (its LineAnchorRenderer): 6 px, #1E53E5 border (1 px, 2 px when selected), filled with
+     the chart background, a faint ring on the one under the mouse, and the one being dragged isn't drawn. Rectangle sides
+     and the position's right edge / target / stop are rounded squares; everything else is a circle. */
+  const ANCHOR_R = 6, ANCHOR_HIT = 8, ANCHOR_COL = '#1E53E5';
+  function drHandleSquare(d, i) { return (d.type === 'rect' && i >= 4) || (IS_POS(d.type) && i >= 1); }
+  function drHandleCursor(d, G, i) {
+    if (d.type === 'rect') {
+      if (i === 4 || i === 6) return 'ns-resize';
+      if (i === 5 || i === 7) return 'ew-resize';
+      const [x, y] = G.handles[i], cx = (G.handles[0][0] + G.handles[2][0]) / 2, cy = (G.handles[0][1] + G.handles[2][1]) / 2;
+      return (x - cx) * (y - cy) > 0 ? 'nwse-resize' : 'nesw-resize';
+    }
+    if (IS_POS(d.type)) return i === 3 ? 'ew-resize' : i ? 'ns-resize' : 'pointer';
+    return 'pointer';
+  }
   function drDrawHandles(g, d, G, state) {
     if (state !== 'sel' && state !== 'hover') return;
-    for (const h of G.handles) {
-      const r = state === 'sel' ? 5.5 : 4.5;
+    const lw = state === 'sel' ? 2 : 1, bg = chartBg() || '#131722';
+    const dragging = DR.drag && DR.drag.mode === 'handle' && DR.drag.id === d.id ? DR.drag.h : -1;
+    const hov = DR.hoverH && DR.hoverH.id === d.id ? DR.hoverH.h : -1;
+    G.handles.forEach((h, i) => {
+      if (i === dragging) return;
+      const sq = drHandleSquare(d, i), r = ANCHOR_R - lw / 2;
       g.beginPath();
-      if (IS_POS(d.type) && g.roundRect) g.roundRect(h[0] - r, h[1] - r, r * 2, r * 2, 2);   // TradingView's positions use square handles
-      else g.arc(h[0], h[1], r, 0, Math.PI * 2);
-      g.fillStyle = state === 'sel' ? '#ffffff' : 'rgba(255,255,255,.85)'; g.fill();
-      g.lineWidth = 1.5; g.strokeStyle = '#2962FF'; g.stroke();
-    }
+      if (sq && g.roundRect) g.roundRect(h[0] - r, h[1] - r, r * 2, r * 2, ANCHOR_R / 2); else g.arc(h[0], h[1], r, 0, Math.PI * 2);
+      g.fillStyle = bg; g.fill(); g.lineWidth = lw; g.strokeStyle = ANCHOR_COL; g.stroke();
+      if (i === hov) {   // TradingView's hover ring
+        const R = ANCHOR_R + 1.5;
+        g.save(); g.globalAlpha = 0.2; g.lineWidth = 3; g.beginPath();
+        if (sq && g.roundRect) g.roundRect(h[0] - R, h[1] - R, R * 2, R * 2, (ANCHOR_R + 3) / 2); else g.arc(h[0], h[1], R, 0, Math.PI * 2);
+        g.stroke(); g.restore();
+      }
+    });
     if (d.type === 'curve' && state === 'sel' && G.handles[2]) {
       g.setLineDash([3, 3]); g.lineWidth = 1; g.strokeStyle = 'rgba(41,98,255,.55)';
       g.beginPath(); g.moveTo(G.handles[0][0], G.handles[0][1]); g.lineTo(G.handles[2][0], G.handles[2][1]); g.lineTo(G.handles[1][0], G.handles[1][1]); g.stroke();
@@ -2764,9 +2787,10 @@
     const order = DR.sel ? [DR.items[DR.sel], ...list.filter(d => d.id !== DR.sel)].filter(Boolean) : list;
     for (const d of order) {
       const G = drGeom(c, d, W, H), p = [x, y];
-      if (d.id === DR.sel) for (let i = 0; i < G.handles.length; i++) if (Math.hypot(x - G.handles[i][0], y - G.handles[i][1]) <= 7) return { d, h: i };
+      // like TradingView, a drawing's handles can be grabbed as soon as the mouse is on them, selected or not
+      if (!d.locked) { let bi = -1, bd = ANCHOR_HIT; for (let i = 0; i < G.handles.length; i++) { const dd = Math.hypot(x - G.handles[i][0], y - G.handles[i][1]); if (dd <= bd) { bd = dd; bi = i; } } if (bi >= 0) return { d, h: bi, G }; }
       const tol = d.type === 'hl' ? Math.max(6, (+d.width || 20) / 2 + 2) : 6;
-      if (G.segs.some(([a, b]) => segDist(p, a, b) <= tol)) return { d, h: -1 };
+      if (G.segs.some(([a, b]) => segDist(p, a, b) <= tol)) return { d, h: -1, G };
       if (G.poly) for (let i = 1; i < G.poly.length; i++) if (segDist(p, G.poly[i - 1], G.poly[i]) <= tol) return { d, h: -1 };
       if (G.box && (d.fillA ?? 0) > 0 && x >= G.box[0] && x <= G.box[2] && y >= G.box[1] && y <= G.box[3]) return { d, h: -1 };
       if (G.area && x >= G.area[0] && x <= G.area[2] && y >= G.area[1] && y <= G.area[3]) return { d, h: -1 };
@@ -2790,7 +2814,7 @@
     }
     const W = host.clientWidth, H = host.clientHeight, dpr = window.devicePixelRatio || 1;
     const xPanes = drExtPanes(host);
-    const sig = [xPanes.map(p => p.clientWidth + 'x' + p.clientHeight).join(','), DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : '', DR.snapMk ? DR.snapMk.x + ',' + DR.snapMk.y : ''].join('|');
+    const sig = [xPanes.map(p => p.clientWidth + 'x' + p.clientHeight).join(','), DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : '', DR.snapMk ? DR.snapMk.x + ',' + DR.snapMk.y : '', DR.hoverH ? DR.hoverH.id + ':' + DR.hoverH.h : '', DR.drag ? DR.drag.mode + DR.drag.h : '', chartBg()].join('|');
     if (sig === DR.sig) return;
     DR.sig = sig;
     const cv = DR.canvas;
@@ -3088,7 +3112,7 @@
     swallow(e);
     DR.sel = hit.d.id;
     if (hit.d.locked) { drKick(); return; }
-    DR.drag = { mode: hit.h >= 0 ? 'handle' : 'move', h: hit.h, start: drPt(c, L.x, L.y), orig: JSON.parse(JSON.stringify(hit.d.pts)), moved: false, x0: L.x, y0: L.y };
+    DR.drag = { mode: hit.h >= 0 ? 'handle' : 'move', h: hit.h, id: hit.d.id, start: drPt(c, L.x, L.y), orig: JSON.parse(JSON.stringify(hit.d.pts)), moved: false, x0: L.x, y0: L.y };
     drKick();
   }
   function drMove(e) {
@@ -3127,7 +3151,9 @@
     DR.mouse = L ? { x: L.x, y: L.y, ev: { ctrlKey: e.ctrlKey, metaKey: e.metaKey } } : null;
     const hit = L && c && !DR.tool ? drHit(c, L.x, L.y, L.W, L.H) : null;
     const id = hit ? hit.d.id : null;
-    if (L) L.host.style.cursor = DR.tool ? 'crosshair' : hit ? (hit.h >= 0 ? 'pointer' : 'move') : '';
+    const hh = hit && hit.h >= 0 ? { id: hit.d.id, h: hit.h } : null;
+    if (JSON.stringify(hh) !== JSON.stringify(DR.hoverH || null)) { DR.hoverH = hh; drKick(); }
+    if (L) L.host.style.cursor = DR.tool ? 'crosshair' : hit ? (hit.h >= 0 ? drHandleCursor(hit.d, hit.G, hit.h) : 'move') : '';
     // tool picked, nothing placed yet: TradingView's crosshair (hooked above) shows where the first point would land
     if (DR.tool && DR.tool !== 'hl' && L && c) { if (!drXhHook()) { const sp = drSnapPreview(c, L.x, L.y, e); if (sp) drCrosshairNow(c, sp); else drCrosshairOff(); } }
     else if (DR.snapMk) drCrosshairOff();
@@ -3305,6 +3331,37 @@
     fib: '<path d="M4 5h16M4 9h16M4 12h16M4 15.5h16M4 19h16"/><path d="M5 19L19 5" stroke-dasharray="2 2"/>',
     fibext: '<path d="M3 19l5-10 4 6" stroke-dasharray="2 2"/><path d="M12 5h9M12 9h9M12 13h9M12 17h9"/>'
   };
+  /* TradingView's own toolbar icons, read from TradingView's page as it runs (its lineToolsIcons table), so Wick's buttons
+     look exactly like TradingView's. Wick's own drawings above are used until TradingView's are found. */
+  const TV_ICON_NAME = { hray: 'LineToolHorzRay', vline: 'LineToolVertLine', trend: 'LineToolTrendLine', rect: 'LineToolRectangle', curve: 'LineToolBezierQuadro',
+    hl: 'LineToolHighlighter', long: 'LineToolRiskRewardLong', short: 'LineToolRiskRewardShort', prange: 'LineToolPriceRange', fibext: 'LineToolTrendBasedFibExtension' };
+  let tvIconTab = null, tvIconTries = 0, tvIconAt = 0;
+  function tvLineIcons() {
+    if (tvIconTab || tvIconTries > 12 || Date.now() - tvIconAt < 2500) return tvIconTab;
+    tvIconAt = Date.now(); tvIconTries++;
+    try {
+      const ck = Object.keys(window).find(k => /^webpackChunk/.test(k)); if (!ck || !window[ck] || !window[ck].push) return null;
+      let req = null; window[ck].push([['tvwpIcons' + Math.random().toString(36).slice(2)], {}, r => { req = r; }]);
+      if (!req || !req.m) return null;
+      const tryId = id => { try { const M = req(id); if (M && M.lineToolsIcons && M.lineToolsIcons.LineToolTrendLine) return M.lineToolsIcons; } catch (e) {} return null; };
+      let hint = null; try { hint = localStorage.getItem('tvwp_iconmod'); } catch (e) {}
+      if (hint && req.m[hint]) { const t = tryId(hint); if (t) return (tvIconTab = t); }
+      for (const id of Object.keys(req.m)) {
+        const src = Function.prototype.toString.call(req.m[id]);
+        if (src.indexOf('lineToolsIcons') < 0 || src.indexOf('LineToolHorzRay') < 0) continue;
+        const t = tryId(id); if (t) { try { localStorage.setItem('tvwp_iconmod', id); } catch (e) {} return (tvIconTab = t); }
+      }
+    } catch (e) {}
+    return null;
+  }
+  function drBarIcons(bar) {
+    const T = tvLineIcons(); if (!T) return;
+    bar.querySelectorAll('button[data-t]').forEach(b => {
+      if (b.classList.contains('tvi')) return;
+      const svg = T[TV_ICON_NAME[b.dataset.t]];
+      if (typeof svg === 'string' && /^\s*<svg[\s>]/.test(svg)) { b.innerHTML = svg; b.classList.add('tvi'); }
+    });
+  }
   const UI_ICONS = {
     tpl: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/><path d="M17 4v6M14 7h6"/>',
     pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', fill: '<path d="M6 12l6-6 6 6-6 6z"/><path d="M19 15s2 2.2 2 3.3a2 2 0 01-4 0c0-1.1 2-3.3 2-3.3z"/>',
@@ -3352,6 +3409,7 @@
       .grip { width: 12px; height: 28px; cursor: grab; display: grid; place-items: center; color: #6b6b6b; }
       button { all: unset; box-sizing: border-box; height: 30px; min-width: 30px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 4px; cursor: pointer; color: #dbdbdb; position: relative; }
       button:hover { background: #2e2e2e; }
+      #bar button.tvi { padding: 0 1px; } #bar button.tvi svg { width: 28px; height: 28px; display: block; }
       button.on { background: #2962FF; color: #fff; }
       button[disabled] { opacity: .35; cursor: default; }
       button.mcar { min-width: 14px; width: 14px; padding: 0; margin-left: -2px; }
@@ -3926,6 +3984,7 @@
     render();
   }
 
+  setInterval(() => { try { if (DR.ui && drOn()) drToolbarSync(); } catch (e) {} }, 2000);   // picks up TradingView's icons once loaded, and its magnet changes
   function drToolbarSync() {
     if (!DR.ui) drBuildUi();
     if (!DR.ui) return;
@@ -3933,9 +3992,10 @@
     bar.hidden = !(drOn() && S.draw.bar && !WICK_HOME && drHost());
     if (!bar.style.left) { const p = S.draw.barPos; bar.style.left = (p ? p[0] : 60) + 'px'; bar.style.top = (p ? p[1] : 120) + 'px'; }
     bar.querySelectorAll('button[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === DR.tool));
-    // magnet button follows TradingView's own switch (on / off, weak / strong)
-    const mb = DR.ui.$('#bMag'), mOn = drMagnetOn(), mMode = drMagnetMode(), mSt = mOn + mMode;
-    if (mb.dataset.st !== mSt) { mb.dataset.st = mSt; mb.innerHTML = SVG(mMode === 'strong' ? UI_ICONS.magnetStrong : UI_ICONS.magnet); mb.classList.toggle('on', mOn); mb.title = `${mMode === 'strong' ? 'Strong' : 'Weak'} Magnet: ${mOn ? 'on' : 'off'} (hold Ctrl while drawing or dragging a point: ${mOn ? 'off' : 'Strong Magnet on'})`; }
+    if (!bar.hidden) drBarIcons(bar);
+    // magnet button follows TradingView's own switch (on / off, weak / strong), with TradingView's own magnet icon when it's on the page
+    const mb = DR.ui.$('#bMag'), mOn = drMagnetOn(), mMode = drMagnetMode(), tvMag = document.querySelector('[data-name="magnet-button"] svg'), mSt = mOn + mMode + (tvMag ? tvMag.innerHTML.length : '');
+    if (mb.dataset.st !== mSt) { mb.dataset.st = mSt; mb.innerHTML = tvMag ? tvMag.outerHTML : SVG(mMode === 'strong' ? UI_ICONS.magnetStrong : UI_ICONS.magnet); mb.classList.toggle('tvi', !!tvMag); mb.classList.toggle('on', mOn); mb.title = `${mMode === 'strong' ? 'Strong' : 'Weak'} Magnet: ${mOn ? 'on' : 'off'} (hold Ctrl while drawing or dragging a point: ${mOn ? 'off' : 'Strong Magnet on'})`; }
     const hb = DR.ui.$('#bHide'), hid = !!S.draw.hideAll;
     if (hb.dataset.st !== String(hid)) { hb.dataset.st = String(hid); hb.innerHTML = SVG(hid ? UI_ICONS.eyeOff : UI_ICONS.eye); hb.title = hid ? 'Show all Wick drawings' : 'Hide all Wick drawings'; hb.classList.toggle('on', hid); }
   }
