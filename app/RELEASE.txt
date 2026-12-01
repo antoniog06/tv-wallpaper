@@ -1,3 +1,4 @@
-Wick 1.8.9 — Undo and Redo buttons.
+Wick 1.8.10
 
-Wick's drawing toolbar has Undo and Redo buttons (same history as Ctrl+Z / Ctrl+Y). They grey out when there's nothing to undo or redo, and the tooltip says what they'll undo.
+- No more "Wick is ready, reload" banner over the chart: you get one Windows notification per update instead. Click it to reload TradingView (or press Ctrl+R).
+- Hide ads now also closes TradingView's hover offer pop-ups, like "Analyze markets in TradingView Desktop … Explore Cyber Monday offers", wherever TradingView puts them.

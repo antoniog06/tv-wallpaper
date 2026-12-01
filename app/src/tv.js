@@ -116,6 +116,11 @@ function tradingView({ prefs, savePrefs, script, log, attach }) {
     const t = list.find(x => x.type === 'page' && PAGE_RE.test(x.url || '') && x.webSocketDebuggerUrl);
     if (t) await cdp(t.webSocketDebuggerUrl, 'Page.bringToFront', {});
   }
+  // reloads TradingView's chart pages (when you click the "Wick updated" notification)
+  async function reloadCharts() {
+    const list = (await getJson('/json/list')) || [];
+    for (const t of list.filter(x => x.type === 'page' && PAGE_RE.test(x.url || '') && x.webSocketDebuggerUrl)) { try { await cdp(t.webSocketDebuggerUrl, 'Page.reload', {}); } catch (e) {} }
+  }
   async function launch() {
     const exe = await find();
     if (!exe) throw new Error('TradingView desktop app not found');
@@ -140,6 +145,6 @@ function tradingView({ prefs, savePrefs, script, log, attach }) {
     if (st.linked) { st.running = true; st.found = true; }
     return st;
   }
-  return { state: st, refresh, launch, closeIt, bringToFront, portUp, isRunning, find };
+  return { state: st, refresh, launch, closeIt, bringToFront, reloadCharts, portUp, isRunning, find };
 }
 module.exports = { tradingView, DEBUG_PORT };

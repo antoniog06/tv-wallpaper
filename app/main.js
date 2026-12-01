@@ -205,7 +205,7 @@ app.whenReady().then(async () => {
           if (key && notified.get(key) > now - 15000) return;
           if (key) notified.set(key, now);
           for (const [k, t] of notified) if (t < now - 60000) notified.delete(k);
-          try { if (Notification.isSupported()) { const n = new Notification({ title: String(m.title || 'Wick alert').slice(0, 120), body: String(m.body || '').slice(0, 300), icon }); n.on('click', () => tv.bringToFront && tv.bringToFront()); n.show(); } } catch (e) { log('notify failed: ' + e.message); }
+          try { if (Notification.isSupported()) { const n = new Notification({ title: String(m.title || 'Wick alert').slice(0, 120), body: String(m.body || '').slice(0, 300), icon }); n.on('click', () => { if (m.reload && tv.reloadCharts) tv.reloadCharts(); else if (tv.bringToFront) tv.bringToFront(); }); n.show(); } } catch (e) { log('notify failed: ' + e.message); }
           log('alert: ' + (m.title || '') + ' — ' + (m.body || ''));
         },
         command: async m => {

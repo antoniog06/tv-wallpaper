@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.9
+// @version      3.34.10
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.9';
+  const VERSION = '3.34.10';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -398,11 +398,12 @@
      the offer button in the top bar. Recognized by what they ask you to do (upgrade, see offers, go to pricing),
      not by TradingView's class names, which change. Real dialogs (settings, orders, alerts) aren't touched. */
   const PROMO_CTA = /^(explore\b.{0,40}\b(offers?|deals?|plans?)|upgrade\b.{0,25}|see (all )?(plans|offers?|deals?)|compare plans|choose (a |your )?plan|get (the |this |your )?(deal|offer|discount)|claim\b.{0,25}|start (your )?(free )?trial|try\b.{0,30}\bfree\b.{0,20}|go pro|get pro|unlock\b.{0,30}|(black friday|cyber monday)\b.{0,30}|.{0,20}\d{1,2}% off.{0,20})$/i;
-  const PROMO_TEXT = /(black friday|cyber monday|upgrade your plan|special offer|limited[- ]time (offer|deal)|current plan|recommended plan|\d{1,2}% off)/i;
+  const PROMO_TEXT = /(black friday|cyber monday|upgrade your plan|in tradingview desktop|special offer|limited[- ]time (offer|deal)|current plan|recommended plan|\d{1,2}% off)/i;
   const PROMO_HREF = /tradingview\.com\/(pricing|gopro|black-friday|cyber-monday|offers?|promo)|^\/(pricing|gopro|black-friday|cyber-monday|offers?|promo)\b/i;
   const PROMO_LABEL = /^(black friday|cyber monday|upgrade|go pro|get pro|special offer|offers?|deals?|\d{1,2}% off|-\d{1,2}%)$/i;
   let promoMo = null, promoQueued = false, promoHidden = 0;
   const txtOf = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
+  const shown = el => { if (!el.getClientRects().length) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden'; };
   function isPromo(box) {
     for (const a of box.querySelectorAll('a[href]')) if (PROMO_HREF.test(a.getAttribute('href') || '')) return true;
     let cta = false;
@@ -429,7 +430,21 @@
       let top = d; while (top.parentElement && top.parentElement !== document.body && top.parentElement.id !== 'overlap-manager-root') top = top.parentElement;
       boxes.add(top.parentElement && top.parentElement.id === 'overlap-manager-root' ? top : d);
     }
-    for (const b of boxes) if (b && !b.dataset.tvwpPromo && b.id !== 'tvwp-host' && b.offsetParent !== null && isPromo(b)) closePromo(b);
+    for (const b of boxes) if (b && !b.dataset.tvwpPromo && b.id !== 'tvwp-host' && shown(b) && isPromo(b)) closePromo(b);
+    // pop-ups TradingView puts elsewhere (hover pop-ups like "Analyze markets in TradingView Desktop … Explore Cyber Monday
+    // offers"): start from the offer button and close the floating box around it
+    for (const el of document.querySelectorAll('button, a, [role="button"]')) {
+      if (el.dataset.tvwpPromo || el.closest('#tvwp-host, #tvwp-draw-ui, [data-tvwp-promo]')) continue;
+      const t = txtOf(el); if (!t || t.length > 60 || !PROMO_CTA.test(t) || !shown(el)) continue;
+      // the nearest floating box around the button that reads as an offer; never anything near page / chart size
+      for (let a = el.parentElement; a && a !== document.body && a.id !== 'overlap-manager-root'; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.position !== 'fixed' && cs.position !== 'absolute' && a.getAttribute('role') !== 'dialog') continue;
+        const r = a.getBoundingClientRect();
+        if (r.width * r.height > innerWidth * innerHeight * 0.6 || a.querySelector('canvas, .chart-gui-wrapper, #tvwp-host')) break;
+        if (isPromo(a)) { closePromo(a); break; }
+      }
+    }
     // offer buttons in the top bar and side toolbars
     for (const el of document.querySelectorAll('a[href], button, [role="button"]')) {
       if (el.dataset.tvwpPromo || el.closest('#tvwp-host, [role="dialog"]')) continue;
@@ -4913,8 +4928,11 @@
     }
     eodCheck();
     if (eodNotice && eodNotice.until > Date.now()) out.push({ kind: 'info', act: 'share', text: eodNotice.text });
-    if (VIA_CDP && bridge.up && bridge.status && bridge.status.scriptVersion && newerVer(bridge.status.scriptVersion, VERSION) && !bridge.skipReload)
-      out.push({ kind: 'info', act: 'reload', text: `Wick ${bridge.status.scriptVersion} is ready. Reload TradingView to use it.` });
+    // a newer Wick is ready: one Windows notification per version (click it to reload TradingView) instead of a banner over the chart
+    if (VIA_CDP && bridge.up && bridge.status && bridge.status.scriptVersion && newerVer(bridge.status.scriptVersion, VERSION) && bridge.reloadNoted !== bridge.status.scriptVersion) {
+      bridge.reloadNoted = bridge.status.scriptVersion;
+      bridgeSend({ t: 'notify', key: 'wick-reload-' + bridge.status.scriptVersion, reload: true, title: `Wick ${bridge.status.scriptVersion} is ready`, body: 'Click here to reload TradingView and use it (or press Ctrl+R in TradingView).' });
+    }
     const L = lockedNow();
     if (L) out.push({ kind: 'lock', text: `🔒 Done for today: ${L.lockReason}. Unlocks at ${new Date(nextSessionStart(Date.now())).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` });
     else if (pendingLock) out.push({ kind: 'bad', text: `⚠ ${pendingLock}. Close your position. You can't add to it, and new orders lock once you're flat.` });
