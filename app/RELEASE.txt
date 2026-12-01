@@ -1,4 +1,10 @@
-Wick 1.8.10
+Wick 1.8.11 — drawing bug fixes.
 
-- No more "Wick is ready, reload" banner over the chart: you get one Windows notification per update instead. Click it to reload TradingView (or press Ctrl+R).
-- Hide ads now also closes TradingView's hover offer pop-ups, like "Analyze markets in TradingView Desktop … Explore Cyber Monday offers", wherever TradingView puts them.
+- Undo / Redo: undoing a removal and then redoing it no longer leaves the drawing behind (or makes a duplicate on the next undo).
+- Clicking a drawing to select it no longer nudges it (or snaps a handle to the magnet) when you didn't drag.
+- Letting go of the mouse outside the window, or the window losing focus mid-drag, no longer leaves a drawing stuck to the mouse.
+- Double-clicking with a tool no longer makes an invisible zero-size drawing.
+- A selected drawing is let go when you switch symbol or it's hidden on this timeframe, so Delete or a click can't touch a drawing you can't see.
+- Settings: hiding the drawing on this timeframe from the Visibility tab no longer closes the dialog with the change kept; Cancel undoes it. Visibility numbers stay in range. Cancel doesn't re-arm an alert that fired meanwhile.
+- A rectangle with its background off is selected by its border only, like TradingView.
+- Faster with lots of drawings: off-screen drawings are skipped and labels format much faster.

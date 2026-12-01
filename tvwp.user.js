@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.10
+// @version      3.34.11
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.10';
+  const VERSION = '3.34.11';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2148,6 +2148,8 @@
   };
   function drLoad() {
     try { const j = JSON.parse(localStorage.getItem('tvwp_drawings') || '{}'); DR.items = j.items || {}; DR.tomb = j.tomb || {}; } catch (e) {}
+    // forget removed-drawing markers after 60 days (every window has long since heard about them)
+    const old = Date.now() - 60 * 864e5; for (const [id, t] of Object.entries(DR.tomb)) if (!(t > old)) delete DR.tomb[id];
   }
   let drSaveT = 0;
   /* Undo / redo for Wick drawings (Ctrl+Z / Ctrl+Y, like TradingView). Each saved change records what the drawings
@@ -2163,17 +2165,18 @@
     DR.undo.push(e); if (DR.undo.length > 100) DR.undo.shift(); setTimeout(drUndoBtns, 0);
     DR.redo = [];
   }
-  function drRemapId(from, to) {
-    for (const st of [DR.undo, DR.redo]) for (const e of st) for (const side of ['b', 'a']) {
+  function drRemapId(from, to, cur) {
+    for (const e of [...DR.undo, ...DR.redo, ...(cur ? [cur] : [])]) for (const side of ['b', 'a']) {
       if (from in e[side]) { const r = e[side][from]; delete e[side][from]; if (r) r.id = to; e[side][to] = r; }
     }
   }
   function drHistApply(e, useBefore) {
-    const target = useBefore ? e.b : e.a, changed = [], deleted = [];
-    for (const [id, rec] of Object.entries(target)) {
+    const changed = [], deleted = [];
+    for (const [id, rec0] of Object.entries(useBefore ? e.b : e.a)) {
+      const rec = rec0;
       if (rec == null) { if (DR.items[id]) { delete DR.items[id]; DR.tomb[id] = Date.now(); deleted.push(id); if (DR.sel === id) DR.sel = null; } continue; }
       let nid = id;
-      if (DR.tomb[id]) { nid = drNewId(); drRemapId(id, nid); }   // a removed drawing comes back as the same drawing with a new id (so every window takes it)
+      if (DR.tomb[id]) { nid = drNewId(); drRemapId(id, nid, e); }   // a removed drawing comes back with a new id (so every window takes it), renamed in this step too so redo finds it
       const r = drClone(rec); r.id = nid; r.upd = Date.now(); delete DR.tomb[nid];
       DR.items[nid] = r; changed.push(r);
     }
@@ -2369,6 +2372,7 @@
     const an = d.pts[d.pts.length - 2];
     return d.type === 'rect' ? drSquare(c, pt, an) : SHIFT_45.has(d.type) ? drSnap45(c, pt, an) : pt;
   }
+  DR.geom = id => { const c = drCtx(), h = drHost(), d = DR.items[id]; return c && h && d ? drGeom(c, d, h.clientWidth, h.clientHeight) : null; };   // read by the automated tests
   DR.snap = (x, y, ctrl, shift) => { const c = drCtx(); return c ? drSnap(c, x, y, { ctrlKey: !!ctrl, shiftKey: !!shift }) : null; };   // read by the automated tests
 
   /* ---- drawing ---- */
@@ -2458,13 +2462,16 @@
     const v = d.vis[res[0]]; if (!v) return true;
     return v.on !== false && res[1] >= (v.lo || 1) && res[1] <= (v.hi || 9999);
   }
-  const drFmt = v => { const n = +v, a = Math.abs(n); return n.toLocaleString(undefined, { minimumFractionDigits: a >= 100 ? 2 : 0, maximumFractionDigits: a >= 100 ? 2 : a >= 1 ? 4 : 6 }); };
+  // number / date formatters made once and reused (making one per label made charts with many drawings slow to redraw)
+  const NF = {}, nf = (min, max) => NF[min + ':' + max] || (NF[min + ':' + max] = new Intl.NumberFormat(undefined, { minimumFractionDigits: min, maximumFractionDigits: max }));
+  const drFmt = v => { const n = +v, a = Math.abs(n); return nf(a >= 100 ? 2 : 0, a >= 100 ? 2 : a >= 1 ? 4 : 6).format(n); };
   const drHiddenSym = sym => S.draw.hideAll || (S.draw.hiddenSyms || []).includes(sym);
   const drShown = () => drHiddenSym(drSym()) ? [] : drVisible().filter(drVisOk);
   DR.shown = () => drShown().map(d => d.type);   // read by the automated tests
   // prices in the symbol's own precision with thousands separators, like TradingView's labels
-  const drPx = v => { const tk = drSpec().tick, dec = Math.min(8, Math.max(0, (String(tk).split('.')[1] || '').length)); return (+v || 0).toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec }); };
-  const fmtTime = s => { const dt = new Date(s * 1000); return dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
+  const drPx = v => { const tk = drSpec().tick, dec = Math.min(8, Math.max(0, (String(tk).split('.')[1] || '').length)); return nf(dec, dec).format(+v || 0); };
+  let DTF = null;
+  const fmtTime = s => (DTF || (DTF = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))).format(new Date(s * 1000));
   function arrowHead(g, from, to, w) {
     const a = Math.atan2(to[1] - from[1], to[0] - from[0]), L = 8 + w * 2;
     g.beginPath(); g.moveTo(to[0] - L * Math.cos(a - .45), to[1] - L * Math.sin(a - .45)); g.lineTo(to[0], to[1]); g.lineTo(to[0] - L * Math.cos(a + .45), to[1] - L * Math.sin(a + .45)); g.stroke();
@@ -2485,7 +2492,7 @@
     return DR.spec[sym];
   }
   const drRound = (p, tick) => tick ? +(Math.round(p / tick) * tick).toFixed(10) : p;
-  const drMoney = v => (+v || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const drMoney = v => nf(2, 2).format(+v || 0);
   // Long / Short Position numbers, the way TradingView works them out
   function drPosCalc(c, d) {
     const sp = drSpec(), pv = sp.value / sp.tick * (+d.lot || 1), dir = d.type === 'long' ? 1 : -1;
@@ -2806,8 +2813,8 @@
     return Math.hypot(p[0] - a[0] - s * dx, p[1] - a[1] - s * dy);
   }
   function drHit(c, x, y, W, H) {
-    const list = drShown().sort((a, b) => (b.z || 0) - (a.z || 0));
-    const order = DR.sel ? [DR.items[DR.sel], ...list.filter(d => d.id !== DR.sel)].filter(Boolean) : list;
+    const list = drShown().sort((a, b) => (b.z || 0) - (a.z || 0)), selD = list.find(d => d.id === DR.sel);
+    const order = selD ? [selD, ...list.filter(d => d !== selD)] : list;
     for (const d of order) {
       const G = drGeom(c, d, W, H), p = [x, y];
       // like TradingView, a drawing's handles can be grabbed as soon as the mouse is on them, selected or not
@@ -2815,7 +2822,7 @@
       const tol = d.type === 'hl' ? Math.max(6, (+d.width || 20) / 2 + 2) : 6;
       if (G.segs.some(([a, b]) => segDist(p, a, b) <= tol)) return { d, h: -1, G };
       if (G.poly) for (let i = 1; i < G.poly.length; i++) if (segDist(p, G.poly[i - 1], G.poly[i]) <= tol) return { d, h: -1 };
-      if (G.box && (d.fillA ?? 0) > 0 && x >= G.box[0] && x <= G.box[2] && y >= G.box[1] && y <= G.box[3]) return { d, h: -1 };
+      if (G.box && d.bg !== false && (d.fillA ?? 0) > 0 && x >= G.box[0] && x <= G.box[2] && y >= G.box[1] && y <= G.box[3]) return { d, h: -1 };
       if (G.area && x >= G.area[0] && x <= G.area[2] && y >= G.area[1] && y <= G.area[3]) return { d, h: -1 };
     }
     return null;
@@ -2823,6 +2830,23 @@
 
   /* ---- the layer ---- */
   function drHost() { return indPaneEl(); }
+  // a drawing entirely left or right of what's on screen (and not extended into it) isn't drawn
+  function drOffscreen(c, d, W) {
+    if (!d.pts || !d.pts.length || d.type === 'hl') return false;
+    let lo = Infinity, hi = -Infinity;
+    for (const q of d.pts) { const x = drIdxToX(c, drTimeToIdx(c, q.t)); if (!isFinite(x)) return false; if (x < lo) lo = x; if (x > hi) hi = x; }
+    const pad = 300;   // labels, stats and text can reach past the points
+    if (d.type === 'hray' || d.extR || (d.type === 'trend' && d.extL)) return d.type === 'hray' ? lo > W + pad : false;
+    if (d.extL) return false;
+    return hi < -pad || lo > W + pad;
+  }
+  DR.paintErrs = [];
+  function drPaintErr(d, e) {   // one console line per drawing type + error, so a drawing that can't be drawn is never silent
+    const k = d.type + ':' + (e && e.message);
+    if (DR.paintErrs.includes(k)) return;
+    DR.paintErrs.push(k); if (DR.paintErrs.length > 50) DR.paintErrs.shift();
+    try { console.warn('[Wick] could not draw a ' + d.type + ':', e); } catch (x) {}
+  }
   function drFrame() {
     DR.loop = false;
     if (!drOn() || (!drVisible().length && !DR.tool && !DR.draft)) { if (DR.canvas) { DR.canvas.remove(); DR.canvas = null; } (DR.paneCv || []).forEach(x => x.remove()); DR.paneCv = []; DR.sig = ''; drBarSync(); return; }
@@ -2846,8 +2870,12 @@
     const g = cv.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const list = drShown().sort((a, b) => (a.z || 0) - (b.z || 0));
-    for (const d of list) { try { const G = drPaint(g, c, d, W, H, d.id === DR.sel ? 'sel' : d.id === DR.hover ? 'hover' : ''); if (d.alert && d.alert.on && G) drBell(g, d, G, W, H); } catch (e) {} }
-    if (DR.draft) try { drPaint(g, c, DR.draft, W, H, 'sel'); } catch (e) {}
+    // a selected drawing that isn't on this chart any more (other symbol, hidden on this timeframe) is let go, so Delete or a
+    // click can't touch a drawing you can't see
+    // (not while its Settings are open: hiding it on this timeframe from the Visibility tab keeps the dialog, like TradingView)
+    if (DR.sel && !DR.drag && !list.some(d => d.id === DR.sel) && !(DR.ui && !DR.ui.$('#dlg').hidden)) { DR.sel = null; DR.hoverH = null; drBarSync(); }
+    for (const d of list) { if (d.id !== DR.sel && drOffscreen(c, d, W)) continue; try { const G = drPaint(g, c, d, W, H, d.id === DR.sel ? 'sel' : d.id === DR.hover ? 'hover' : ''); if (d.alert && d.alert.on && G) drBell(g, d, G, W, H); } catch (e) { drPaintErr(d, e); } }
+    if (DR.draft) try { drPaint(g, c, DR.draft, W, H, 'sel'); } catch (e) { drPaintErr(DR.draft, e); }
     if (DR.snapMk && DR.tool) { g.beginPath(); g.arc(DR.snapMk.x, DR.snapMk.y, 4, 0, Math.PI * 2); g.fillStyle = '#2962FF'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#ffffff'; g.stroke(); }
     try { drPaintPanes(c, list, xPanes); } catch (e) {}
     drBarSync();
@@ -3121,6 +3149,8 @@
       swallow(e);
       const T = DRAW_TOOLS[DR.tool], pt = DR.tool === 'hl' ? drPt(c, L.x, L.y) : drSnap(c, L.x, L.y, e);
       if (DR.draft && DR.draft.placing) {             // next click of click-click drawing
+        const prev = drXY(c, DR.draft.pts[DR.draft.pts.length - 2] || DR.draft.pts[0]);
+        if (Math.hypot(prev[0] - L.x, prev[1] - L.y) < 3) return;   // a double-click: wait for a real second point (no zero-size drawing)
         if (DRAW_TOOLS[DR.draft.type].clicks === 3 && DR.draft.pts.length < 3) { DR.draft.pts.push({ ...pt }); drKick(); return; }
         DR.draft.placing = false; drFinishDraft(); return;
       }
@@ -3146,7 +3176,9 @@
       swallow(e);
       const host = drHost(); if (!host || !c) return;
       const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (e.buttons === 0 && DR.drag.mode !== 'create') { drUp(e); return; }   // button let go somewhere we didn't hear about
       if (Math.hypot(x - DR.drag.x0, y - DR.drag.y0) > 3) DR.drag.moved = true;
+      if (!DR.drag.moved && DR.drag.mode !== 'create') return;   // a click (not a drag) leaves the drawing exactly where it was
       const free = DR.drag.mode === 'move' || (DR.draft && DR.draft.type === 'hl' && DR.drag.mode === 'create');
       const pt = free ? drPt(c, x, y) : drSnap(c, x, y, e);
       drCrosshairTo(c, pt);   // TradingView doesn't see this drag, so Wick keeps its crosshair on the point
@@ -3192,9 +3224,19 @@
       if (DRAW_TOOLS[d.type].clicks === 3 && d.pts.length < 3) { d.pts.push({ ...d.pts[1] }); d.placing = true; drKick(); return; }   // 3rd point next
       drFinishDraft(); return;
     }
-    const d = DR.items[DR.sel];
-    if (d && drag.moved) drCommit(d); else drKick();
+    const d = DR.items[drag.id] || DR.items[DR.sel];
+    if (d && drag.moved) drCommit(d); else { if (d && drag.orig) d.pts = drag.orig; drKick(); }
   }
+  // the mouse was let go outside the window, or the window lost focus mid-drag: finish the drag there
+  function drDragAbort() {
+    if (!DR.drag) return;
+    if (DR.drag.mode === 'create') { if (DR.draft && DR.draft.type === 'hl' && DR.draft.pts.length > 1) { DR.drag = null; drFinishDraft(); } else { DR.drag = null; DR.draft = null; drKick(); } return; }
+    const drag = DR.drag; DR.drag = null;
+    const d = DR.items[drag.id];
+    if (d && drag.moved) drCommit(d); else { if (d && drag.orig) d.pts = drag.orig; drKick(); }
+  }
+  window.addEventListener('pointercancel', drDragAbort, true);
+  window.addEventListener('blur', drDragAbort);
   function drFinishDraft() {
     const d = DR.draft; DR.draft = null;
     if (!d) return;
@@ -3990,7 +4032,9 @@
       dlg.querySelectorAll('[data-cp]').forEach(inp => inp.onchange = () => { const v = parseFloat(inp.value.replace(/,/g, '')); if (isFinite(v)) { d.pts[+inp.dataset.cp].p = v; live(); } });
       dlg.querySelectorAll('[data-ct]').forEach(inp => inp.onchange = () => { const ms = new Date(inp.value).getTime(); if (isFinite(ms)) { d.pts[+inp.dataset.ct].t = Math.round(ms / 1000); live(); } });
       dlg.querySelectorAll('[data-vk]').forEach(cb => {
-        const k = cb.dataset.vk, upd = () => { d.vis = d.vis || {}; d.vis[k] = { on: cb.checked, lo: +dlg.querySelector(`[data-vlo="${k}"]`).value, hi: +dlg.querySelector(`[data-vhi="${k}"]`).value }; live(); };
+        const k = cb.dataset.vk, G = VIS_GROUPS.find(x => x[0] === k), clampV = (v, dflt) => { if (String(v).trim() === '' || !isFinite(+v)) return dflt; return Math.min(G[3], Math.max(G[2], Math.round(+v))); };
+        // like TradingView: whole numbers inside the group's range (out of range goes to the nearest end, an empty box to the full range)
+        const upd = () => { const loEl = dlg.querySelector(`[data-vlo="${k}"]`), hiEl = dlg.querySelector(`[data-vhi="${k}"]`); let lo = clampV(loEl.value, G[2]), hi = clampV(hiEl.value, G[3]); if (lo > hi) [lo, hi] = [hi, lo]; loEl.value = lo; hiEl.value = hi; d.vis = d.vis || {}; d.vis[k] = { on: cb.checked, lo, hi }; live(); };
         cb.onchange = upd; dlg.querySelector(`[data-vlo="${k}"]`).onchange = upd; dlg.querySelector(`[data-vhi="${k}"]`).onchange = upd;
       });
       $d('#dTpl').onclick = e => drTemplateMenu(e.currentTarget, d, st => { drApplyTpl(d, st); live(); render(); });
@@ -4005,7 +4049,8 @@
         window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
       };
     };
-    const cancel = () => { dlg.hidden = true; DR.ui.$('#pop').hidden = true; DR.items[orig.id] = orig; drKick(); drBarSync(true); };
+    // Cancel puts the drawing back as it was, except its alert's state (an alert that fired meanwhile stays fired)
+    const cancel = () => { dlg.hidden = true; DR.ui.$('#pop').hidden = true; const cur = DR.items[orig.id]; if (!cur) return drBarSync(true); if (cur.alert !== undefined || orig.alert !== undefined) orig.alert = cur.alert; DR.items[orig.id] = orig; drKick(); drBarSync(true); };
     render();
   }
 
