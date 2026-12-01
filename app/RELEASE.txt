@@ -1,5 +1,3 @@
-Wick 1.8.8 — handles and buttons like TradingView.
+Wick 1.8.9 — Undo and Redo buttons.
 
-- Grab a side or corner without selecting first: like TradingView, a drawing's handles work as soon as the mouse is on them (within 8 px), so dragging one side no longer moves the whole drawing.
-- Handles look like TradingView's: blue rings filled with the chart background, rounded squares on rectangle sides and the position's target / stop / right edge, a soft ring on the one under the mouse, and the one you're dragging hides. The mouse shows the matching resize arrows.
-- Wick's toolbar uses TradingView's own icons (read from TradingView as it runs), including its magnet icon.
+Wick's drawing toolbar has Undo and Redo buttons (same history as Ctrl+Z / Ctrl+Y). They grey out when there's nothing to undo or redo, and the tooltip says what they'll undo.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.8
+// @version      3.34.9
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.8';
+  const VERSION = '3.34.9';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2145,7 +2145,7 @@
     for (const r of changed) { const was = DR.shadow[r.id] || null; if (drSame(was, r)) continue; e.b[r.id] = drClone(was); e.a[r.id] = drClone(r); }
     for (const id of deleted) { const was = DR.shadow[id]; if (!was) continue; e.b[id] = drClone(was); e.a[id] = null; }
     if (!Object.keys(e.b).length) return;
-    DR.undo.push(e); if (DR.undo.length > 100) DR.undo.shift();
+    DR.undo.push(e); if (DR.undo.length > 100) DR.undo.shift(); setTimeout(drUndoBtns, 0);
     DR.redo = [];
   }
   function drRemapId(from, to) {
@@ -2165,8 +2165,16 @@
     DR.noHist++; try { drSave(changed, deleted); } finally { DR.noHist--; }
     drKick(); drBarSync(true);
   }
-  function drUndo() { const e = DR.undo.pop(); if (!e) return false; drHistApply(e, true); DR.redo.push(e); return true; }
-  function drRedo() { const e = DR.redo.pop(); if (!e) return false; drHistApply(e, false); DR.undo.push(e); return true; }
+  function drUndo() { const e = DR.undo.pop(); if (!e) return false; drHistApply(e, true); DR.redo.push(e); drUndoBtns(); return true; }
+  function drRedo() { const e = DR.redo.pop(); if (!e) return false; drHistApply(e, false); DR.undo.push(e); drUndoBtns(); return true; }
+  // toolbar Undo / Redo: greyed out when there's nothing to undo / redo, and the tooltip says what it will undo
+  function drUndoBtns() {
+    if (!DR.ui) return;
+    const u = DR.ui.$('#bUndo'), r = DR.ui.$('#bRedo'); if (!u || !r) return;
+    const what = e => { if (!e) return ''; const ids = Object.keys(e.b), n = ids.length; if (n > 1) return ` (${n} drawings)`; const id = ids[0], was = e.b[id], now = e.a[id]; return !was ? ' new drawing' : !now ? ' remove' : ' edit'; };
+    u.disabled = !DR.undo.length; r.disabled = !DR.redo.length;
+    u.title = 'Undo' + what(DR.undo[DR.undo.length - 1]) + ' (Ctrl+Z)'; r.title = 'Redo' + what(DR.redo[DR.redo.length - 1]) + ' (Ctrl+Y)';
+  }
   DR.undoFn = drUndo; DR.redoFn = drRedo;
   function drSave(changed, deleted) {
     if (!DR.noHist) drHistRecord(changed || [], deleted || []);
@@ -3485,7 +3493,7 @@
       .pick .bar { position: absolute; left: -3px; right: -3px; height: 6px; margin-top: -3px; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 0 2px rgba(0,0,0,.6); pointer-events: none; }
     </style>
     <div class="atoast" id="atoast"></div>
-    <div class="bar" id="bar"><span class="grip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>${DR_LIVE.map(t => `<button data-t="${t}" title="${DRAW_TOOLS[t].name} (Wick, unlimited)">${SVG(DRAW_ICONS[t])}</button>`).join('')}<span style="width:1px;height:22px;background:#2e2e2e;margin:0 3px"></span><button id="bMag" title="Magnet">${SVG(UI_ICONS.magnet)}</button><button id="bMagM" class="mcar" title="Magnet mode">${SVG('<path d="M8 10l4 4 4-4"/>')}</button><button id="bHide" title="Hide all Wick drawings">${SVG(UI_ICONS.eye)}</button><button id="bDel" title="Remove Wick drawings">${SVG(UI_ICONS.trash)}</button></div>
+    <div class="bar" id="bar"><span class="grip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>${DR_LIVE.map(t => `<button data-t="${t}" title="${DRAW_TOOLS[t].name} (Wick, unlimited)">${SVG(DRAW_ICONS[t])}</button>`).join('')}<span style="width:1px;height:22px;background:#2e2e2e;margin:0 3px"></span><button id="bUndo" title="Undo (Ctrl+Z)" disabled>${SVG('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-4"/>')}</button><button id="bRedo" title="Redo (Ctrl+Y)" disabled>${SVG('<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h4"/>')}</button><span style="width:1px;height:22px;background:#2e2e2e;margin:0 3px"></span><button id="bMag" title="Magnet">${SVG(UI_ICONS.magnet)}</button><button id="bMagM" class="mcar" title="Magnet mode">${SVG('<path d="M8 10l4 4 4-4"/>')}</button><button id="bHide" title="Hide all Wick drawings">${SVG(UI_ICONS.eye)}</button><button id="bDel" title="Remove Wick drawings">${SVG(UI_ICONS.trash)}</button></div>
     <div class="ftb" id="ftb" hidden>
       <span class="grip" id="fGrip" title="Drag">${SVG('<circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/>', 14)}</span>
       <button id="fTpl" title="Template">${SVG(UI_ICONS.tpl)}</button>
@@ -3509,6 +3517,8 @@
     DR.ui = { hostEl, sr, $: $s };
     sr.querySelectorAll('#bar button[data-t]').forEach(b => b.onclick = () => drSetTool(DR.tool === b.dataset.t ? null : b.dataset.t));
     $s('#bHide').onclick = () => drHideAll(!S.draw.hideAll);
+    $s('#bUndo').onclick = () => { if (drUndo()) drKick(); drUndoBtns(); };
+    $s('#bRedo').onclick = () => { if (drRedo()) drKick(); drUndoBtns(); };
     $s('#bMag').onclick = () => drSetMagnet(!drMagnetOn());
     $s('#bMagM').onclick = e => {
       const on = drMagnetOn(), m = drMagnetMode(), row = (mode, name, icon) => [`<span style="display:inline-flex;width:18px;margin-right:8px">${on && m === mode ? SVG(UI_ICONS.check) : ''}</span><span style="display:inline-flex;margin-right:8px">${SVG(icon)}</span>${name}`, () => drSetMagnet(true, mode)];
@@ -3993,6 +4003,7 @@
     if (!bar.style.left) { const p = S.draw.barPos; bar.style.left = (p ? p[0] : 60) + 'px'; bar.style.top = (p ? p[1] : 120) + 'px'; }
     bar.querySelectorAll('button[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === DR.tool));
     if (!bar.hidden) drBarIcons(bar);
+    drUndoBtns();
     // magnet button follows TradingView's own switch (on / off, weak / strong), with TradingView's own magnet icon when it's on the page
     const mb = DR.ui.$('#bMag'), mOn = drMagnetOn(), mMode = drMagnetMode(), tvMag = document.querySelector('[data-name="magnet-button"] svg'), mSt = mOn + mMode + (tvMag ? tvMag.innerHTML.length : '');
     if (mb.dataset.st !== mSt) { mb.dataset.st = mSt; mb.innerHTML = tvMag ? tvMag.outerHTML : SVG(mMode === 'strong' ? UI_ICONS.magnetStrong : UI_ICONS.magnet); mb.classList.toggle('tvi', !!tvMag); mb.classList.toggle('on', mOn); mb.title = `${mMode === 'strong' ? 'Strong' : 'Weak'} Magnet: ${mOn ? 'on' : 'off'} (hold Ctrl while drawing or dragging a point: ${mOn ? 'off' : 'Strong Magnet on'})`; }
