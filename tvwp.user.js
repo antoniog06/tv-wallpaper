@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.11
+// @version      3.34.12
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.11';
+  const VERSION = '3.34.12';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -420,6 +420,7 @@
   }
   function promoScan() {
     promoQueued = false;
+    for (const b of document.querySelectorAll('[data-tvwp-promo]')) if (b.querySelector('[class*="layout__area"], [data-name^="header-toolbar"], [class*="toolbar"], canvas, .chart-gui-wrapper') || b.matches('[class*="layout__area"]')) { delete b.dataset.tvwpPromo; b.style.removeProperty('display'); }
     if (!S.extras.hideAds || S.extras.allOff || !document.body) return;
     // pop-ups and toasts live in TradingView's overlay layer (or as dialogs)
     const boxes = new Set();
@@ -436,13 +437,21 @@
     for (const el of document.querySelectorAll('button, a, [role="button"]')) {
       if (el.dataset.tvwpPromo || el.closest('#tvwp-host, #tvwp-draw-ui, [data-tvwp-promo]')) continue;
       const t = txtOf(el); if (!t || t.length > 60 || !PROMO_CTA.test(t) || !shown(el)) continue;
-      // the nearest floating box around the button that reads as an offer; never anything near page / chart size
+      // the nearest floating pop-up around the button that reads as an offer. Never a piece of TradingView's own layout:
+      // an offer button sitting in a toolbar (e.g. "Cyber Monday offers" in the top bar) is hidden on its own, and the
+      // toolbar stays (1.8.10 hid the whole top toolbar, timeframes and all)
+      const TV_UI = '[class*="layout__area"], [data-name^="header-toolbar"], [id^="header-toolbar"], [data-name="legend"], [class*="toolbar"], [class*="widgetbar"], canvas, .chart-gui-wrapper, #tvwp-host, #tvwp-draw-ui';
+      let done = false;
       for (let a = el.parentElement; a && a !== document.body && a.id !== 'overlap-manager-root'; a = a.parentElement) {
+        if (a.matches(TV_UI) || a.querySelector(TV_UI)) break;
         const cs = getComputedStyle(a);
         if (cs.position !== 'fixed' && cs.position !== 'absolute' && a.getAttribute('role') !== 'dialog') continue;
         const r = a.getBoundingClientRect();
-        if (r.width * r.height > innerWidth * innerHeight * 0.6 || a.querySelector('canvas, .chart-gui-wrapper, #tvwp-host')) break;
-        if (isPromo(a)) { closePromo(a); break; }
+        if (r.width * r.height > innerWidth * innerHeight * 0.5 || txtOf(a).length > 900) break;
+        if (isPromo(a)) { closePromo(a); done = true; break; }
+      }
+      if (!done && el.closest('[class*="layout__area"], [data-name^="header-toolbar"], [id^="header-toolbar"], [class*="toolbar"]') && /offer|black friday|cyber monday|% off|deal/i.test(txtOf(el))) {
+        el.dataset.tvwpPromo = '1'; promoHidden++; el.style.setProperty('display', 'none', 'important');   // just the offer button
       }
     }
     // offer buttons in the top bar and side toolbars
