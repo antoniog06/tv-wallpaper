@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.13
+// @version      3.34.14
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.13';
+  const VERSION = '3.34.14';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -150,7 +150,7 @@
   const VIA_CDP = !WICK_HOME && window.__wickHost === 'app';
   const bridge = { ws: null, up: false, synced: false, tries: 0, timer: 0, videos: new Set(), walls: new Set(), uploading: new Set(), sending: Promise.resolve(), status: null };
   // Settings that stay with each window: where the panel sits and folder access. (Wallpapers are shared through the app.)
-  const LOCAL_KEYS = { ui: ['x', 'y', 'px', 'py', 'tab', 'appLink'], wall: [], draw: ['barPos'], rec: ['folderOn', 'folderName'] };
+  const LOCAL_KEYS = { ui: ['x', 'y', 'px', 'py', 'tab', 'appLink'], wall: [], draw: ['barPos'], rec: ['folderOn', 'folderName'], prop: ['curAcct'] };   // (each window has its own current account)
 
   /* =========================================================
    * Candle colors: swap colors as the chart draws them
@@ -4308,6 +4308,12 @@
       // TradingView's own Paper Trading account (never a prop account)
       try { const mi = typeof b.metainfo === 'function' ? b.metainfo() : null; out.paper = /^paper/i.test(String((mi && (mi.id || mi.title || mi.name)) || '')); } catch (e) {}
       if (out.equity === undefined && out.balance !== undefined) out.equity = out.balance + (out.unrealized || 0);
+      try { propSync(out); } catch (e) {}
+      if (S.prop.on && S.prop.pnlOnly && !out.paper && S.prop.curAcct === out.account && +S.prop.start > 0) {
+        out.shownBalance = out.balance; out.pnlOnly = true;
+        if (isFinite(out.balance)) out.balance += +S.prop.start;
+        if (isFinite(out.equity)) out.equity += +S.prop.start;
+      }
       return out;
     } catch (e) { return null; }
   }
@@ -4353,7 +4359,7 @@
 
   /* ---- lock state ---- */
   let lockMsg = '', pendingLock = '', newsBlock = '';
-  function unlockedToday() { const st = riskLoad(); return !!st.unlocked && st.lockDay === tradingDay(Date.now()); }
+  function unlockedToday() { const st = riskLoad(); return !!st.unlocked && !st.autoVoid && st.lockDay === tradingDay(Date.now()); }
   function lockedNow() {
     const st = riskLoad();
     return st.lockDay === tradingDay(Date.now()) && !st.unlocked ? st : null;
@@ -4361,8 +4367,10 @@
   function setLock(reason) {
     const st = riskLoad();
     const today = tradingDay(Date.now());
-    if (st.lockDay === today && (st.unlocked || st.lockReason)) return;   // already locked, or unlocked early today
-    st.lockDay = today; st.lockReason = reason; st.lockedAt = Date.now(); st.unlocked = false;
+    if (st.lockDay === today && !st.autoVoid && (st.unlocked || st.lockReason)) return;   // already locked, or unlocked early today
+    if (st.lockDay === today && st.autoVoid && !st.unlocked) return;
+    st.lockDay = today; st.lockReason = reason; st.lockedAt = Date.now(); st.unlocked = false; st.autoVoid = false;
+    try { propNotice = null; } catch (e) {}
     riskSave(st);
     bc && bc.postMessage({ type: 'risk' });
     playSound('tone:alarm');
@@ -4370,7 +4378,7 @@
   }
   function unlockEarly() {
     const st = riskLoad();
-    st.unlocked = true; st.unlockedAt = Date.now();
+    st.unlocked = true; st.unlockedAt = Date.now(); st.autoVoid = false;
     riskSave(st);
     bc && bc.postMessage({ type: 'risk' });
     applyLock();
@@ -4395,7 +4403,7 @@
       if (!h) return;
       const st = riskLoad();
       await writeFile(h, LOCK_FILE, new Blob([JSON.stringify({ lockDay: st.lockDay ?? null, lockReason: st.lockReason || '', lockedAt: st.lockedAt || 0,
-        unlocked: !!st.unlocked, unlockedAt: st.unlockedAt || 0, from: IN_APP ? 'app' : 'browser', saved: Date.now() })], { type: 'application/json' }));
+        unlocked: !!st.unlocked, unlockedAt: st.unlockedAt || 0, autoVoid: !!st.autoVoid, from: IN_APP ? 'app' : 'browser', saved: Date.now() })], { type: 'application/json' }));
     } catch (e) {}
   }
   async function lockFileSync() {
@@ -4416,7 +4424,7 @@
         st.lockDay = today; st.lockReason = `${f.lockReason} (in the ${where})`; st.lockedAt = f.lockedAt || Date.now(); st.unlocked = false;
         riskSave(st); bc && bc.postMessage({ type: 'risk' }); playSound('tone:alarm'); applyLock();
       } else if (hereLocked && !st.unlocked && f.unlocked && (f.unlockedAt || 0) >= (st.lockedAt || 0) - 60000) {
-        st.unlocked = true; st.unlockedAt = f.unlockedAt; riskSave(st); bc && bc.postMessage({ type: 'risk' }); applyLock();
+        st.unlocked = true; st.unlockedAt = f.unlockedAt; st.autoVoid = !!f.autoVoid; riskSave(st); bc && bc.postMessage({ type: 'risk' }); applyLock();
       }
     } catch (e) {}
   }
@@ -4783,14 +4791,106 @@
       needsEquity: r.sizeMode === 'pct' && !(av && (av.equity || av.balance)) };
   }
 
-  /* ---- prop-firm tracker ---- */
+  /* ---- which account is this? Each account keeps its own rules (an evaluation and the funded account you get after
+     passing are different accounts). A new account is recognised from its name, e.g. MyFundedFutures:
+     MFFUEV… = evaluation, MFFUSF… = sim funded, then the plan (BLDR = Builder, PRO, RPD = Rapid …). ---- */
+  const PROP_RULE_KEYS = ['preset', 'start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency', 'pnlOnly'];
+  function acctDecode(name) {
+    const n = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const r = { firm: '', phase: '', plan: '' };
+    if (/^MFFU/.test(n)) {
+      const m = n.slice(4);
+      r.firm = 'MyFundedFutures';
+      r.phase = /^EV/.test(m) ? 'eval' : /^(SF|LV|LIVE|FUND)/.test(m) ? 'funded' : '';
+      r.plan = /BLDR|BUILD/.test(m) ? 'mffubuilder' : /RPD|RAPID/.test(m) ? 'mffurapid' : /PRO/.test(m) ? 'mffupro' : '';
+    } else {
+      if (/LUCID/.test(n)) r.firm = 'Lucid Trading'; else if (/TOPSTEP/.test(n)) r.firm = 'Topstep'; else if (/^TPT|TAKEPROFIT/.test(n)) r.firm = 'Take Profit Trader';
+      else if (/TRADEIFY|^TDFY/.test(n)) r.firm = 'Tradeify'; else if (/FUNDEDNEXT|^FNF/.test(n)) r.firm = 'FundedNext Futures';
+      r.phase = /EVAL|COMBINE|CHALLENGE|TEST/.test(n) ? 'eval' : /FUNDED|EXPRESS|XFA|^PA|LIVE/.test(n) ? 'funded' : '';
+    }
+    return r;
+  }
+  const SIZES_OF = plan => [...new Set(Object.values(PROP_PRESETS).filter(v => v.plan === plan).map(v => v.start))];
+  let propNotice = null;   // { until, text }
+  // Some firms' accounts show only your profit / loss as the balance (MyFundedFutures Builder and Flex sim funded start at $0).
+  // Then Wick counts your balance as start + what's shown.
+  function shownIsPnl(bal, start) { return isFinite(bal) && +start >= 5000 && Math.abs(bal) < +start * 0.4; }
+  function propSync(av) {
+    const p = S.prop;
+    if (!p.on || !av || av.paper || !av.account || !isFinite(av.balance)) return;
+    const id = av.account; p.accts = p.accts || {};
+    let changed = false, note = '';
+    if (p.curAcct !== id) {
+      if (p.curAcct && p.accts[p.curAcct]) for (const k of PROP_RULE_KEYS) p.accts[p.curAcct][k] = p[k];   // keep the old account's rules
+      let prof = p.accts[id];
+      if (!prof) {
+        // a new account: work out firm, stage, plan and size, starting from the account you were on
+        const dc = acctDecode(id), prev = PROP_PRESETS[p.preset];
+        let plan = dc.plan || (prev && (!dc.firm || prev.firm === dc.firm) ? prev.plan : '');
+        const phase = dc.phase || (prev && prev.plan === plan && prev.phase === 'eval' && p.curAcct ? 'funded' : prev ? prev.phase : '') || 'eval';
+        const pnl = shownIsPnl(av.balance, p.start || 50000);
+        const sizes = plan ? SIZES_OF(plan) : [];
+        let start = pnl ? (+p.start || 50000) : av.balance;
+        if (sizes.length) start = sizes.reduce((a, b) => Math.abs(b - (pnl ? +p.start || 50000 : av.balance)) < Math.abs(a - (pnl ? +p.start || 50000 : av.balance)) ? b : a);
+        if (!pnl && Math.abs(start - av.balance) > start * 0.15) start = Math.round(av.balance / 1000) * 1000;
+        const key = plan ? `${plan}${phase === 'funded' && !/direct/.test(plan) ? '-f' : ''}-${start / 1000}` : '';
+        const pr = PROP_PRESETS[key];
+        prof = { auto: true, seen: Date.now() };
+        for (const k of PROP_RULE_KEYS) prof[k] = p[k];
+        if (pr) { prof.preset = key; for (const k of ['start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency']) prof[k] = pr[k]; }
+        else { prof.preset = ''; prof.start = start; }
+        prof.pnlOnly = pnl;
+        p.accts[id] = prof;
+        // say so only when something changed (a recognised account, a profit / loss balance, or a switch from another account)
+        if ((pr && key !== p.preset) || pnl || p.curAcct) note = `New account ${id}: ${pr ? pr.name : `${dc.firm || 'prop account'} ${phase === 'funded' ? '(funded)' : '(evaluation)'}`}. Wick switched to its rules${pnl ? `, and counts your balance as $${(+prof.start).toLocaleString()} + the profit / loss TradingView shows` : ''}. Check Prop settings if anything's off.`;
+      }
+      for (const k of PROP_RULE_KEYS) if (k in prof) p[k] = prof[k];
+      p.curAcct = id; changed = true;
+    }
+    // the balance turns out to be profit / loss only (or stops being so): switch, once
+    const pnlNow = shownIsPnl(av.balance, p.start);
+    if (!!p.pnlOnly !== pnlNow && (pnlNow || Math.abs(av.balance - +p.start) < +p.start * 0.4)) {
+      p.pnlOnly = pnlNow; changed = true;
+      if (!note) note = pnlNow ? `Your account shows only profit / loss as its balance. Wick now counts it as $${(+p.start).toLocaleString()} + what's shown.` : '';
+    }
+    if (p.accts[id]) for (const k of PROP_RULE_KEYS) p.accts[id][k] = p[k];   // edits in Prop settings stay with this account
+    if (changed) {
+      save('prop');
+      if (note) { propNotice = { until: Date.now() + 120000, text: note }; bridgeSend({ t: 'notify', key: 'prop-acct-' + id, title: 'Wick: prop account', body: note }); }
+      setTimeout(propVoidWrongLock, 0);
+    }
+  }
+  // a prop lock that came from the wrong rules (before the account was recognised) is lifted once the right rules don't
+  // call for it. Not an early unlock: a real limit later today still locks.
+  function propVoidWrongLock() {
+    const L = lockedNow();
+    if (!L || !/^(Prop |Only \$.* prop max loss)/.test(L.lockReason || '')) return;
+    const ps = propState(acctValues()), p = S.prop;
+    if (ps.eq === null) return;
+    const atMax = +p.dd > 0 && ps.toFloor !== null && ps.toFloor <= Math.max(0, +p.lockNear || 0);
+    const dailyHit = ps.daily > 0 && ps.dailyUsed >= ps.daily;
+    if (atMax || dailyHit) return;
+    const st = riskLoad(); st.unlocked = true; st.unlockedAt = Date.now(); st.autoVoid = true; riskSave(st);
+    bc && bc.postMessage({ type: 'risk' }); applyLock(); lockFileWrite();
+    const before = propNotice && propNotice.until > Date.now() ? propNotice.text + ' ' : '';
+    propNotice = { until: Date.now() + 120000, text: before + `Lock lifted: it came from the wrong account rules (${L.lockReason}). With this account's rules you're inside your limits.` };
+  }
   function propState(av) {
     const p = S.prop;
     // TradingView Paper Trading isn't your prop account: nothing is tracked or enforced there
     if (av && av.paper) return { paper: true, days: {}, today: tradingDay(Date.now()), eq: null, bal: null, floor: null, toFloor: null, ddLeftPct: null, profit: null, todayProfit: null, target: +p.target || 0, dailyUsed: 0, daily: +p.daily || 0, qty: 0, maxQty: +p.maxQty || 0 };
     const st = riskLoad();
     const acct = (av && av.account) || 'default';
-    const ps = (st.prop && st.prop[acct]) || { peak: +p.start, eodPeak: +p.start, lastDay: tradingDay(Date.now()), dayStart: null };
+    const ps = (st.prop && st.prop[acct]) || { peak: +p.start, eodPeak: +p.start, lastDay: tradingDay(Date.now()), dayStart: null, pnlMode: !!p.pnlOnly };
+    // numbers saved before the balance was known to be profit / loss only (or the other way round): convert them once
+    if (!!ps.pnlMode !== !!p.pnlOnly && +p.start > 0) {
+      const d = p.pnlOnly ? +p.start : -(+p.start);
+      for (const k of ['dayStart', 'lastBal']) if (isFinite(ps[k])) ps[k] += d;
+      const fix = v => p.pnlOnly ? (isFinite(v) && v > +p.start * 0.5 ? v : +p.start) : (isFinite(v) && v < +p.start * 0.5 ? v : 0);
+      ps.peak = fix(ps.peak); ps.eodPeak = fix(ps.eodPeak);
+      if (ps.days) delete ps.days[tradingDay(Date.now())];
+      ps.pnlMode = !!p.pnlOnly;
+    }
     const eq = av && isFinite(av.equity) ? av.equity : null;
     const bal = av && isFinite(av.balance) ? av.balance : eq;
     const today = tradingDay(Date.now());
@@ -4836,7 +4936,8 @@
     ] },
     { firm: 'MyFundedFutures', plans: [
       { id: 'mffurapid', plan: 'MFFU Rapid', ddType: 'eod', off: 100, cons: 50, sizes: [[25, 1500, 1000, 0, 30], [50, 3000, 2000, 0, 50], [100, 6000, 3000, 0, 100], [150, 9000, 4500, 0, 150]] },
-      { id: 'mffupro', plan: 'MFFU Pro', ddType: 'eod', off: 100, cons: 50, sizes: [[50, 3000, 2000, 0, 50], [100, 6000, 3000, 0, 100], [150, 9000, 4500, 0, 150]] }
+      { id: 'mffupro', plan: 'MFFU Pro', ddType: 'eod', off: 100, cons: 50, sizes: [[50, 3000, 2000, 0, 50], [100, 6000, 3000, 0, 100], [150, 9000, 4500, 0, 150]] },
+      { id: 'mffubuilder', plan: 'MFFU Builder', ddType: 'eod', off: 0, cons: 0, sizes: [[25, 1500, 1000, 600, 20], [50, 3000, 2000, 1000, 40]] }
     ] },
     { firm: 'Tradeify', plans: [
       { id: 'tradeifyselect', plan: 'Tradeify Select', ddType: 'eod', off: 100, cons: 40, sizes: [[25, 1500, 1000, 0, 10], [50, 3000, 2000, 0, 40], [100, 6000, 3000, 0, 80], [150, 9000, 4500, 0, 120]] },
@@ -4847,9 +4948,15 @@
       { id: 'fnrapid', plan: 'FundedNext Rapid', ddType: 'eod', off: 0, cons: 0, sizes: [[25, 1500, 1000, 0, 0], [50, 3000, 2000, 0, 0], [100, 5000, 2500, 0, 0]] }
     ] }
   ];
+  // after you pass: the funded (sim funded) account keeps the max loss limit, daily loss limit and size; no profit target.
+  // Consistency once funded, where the firm has one (LucidPro 40%); the others have none.
+  const FUNDED_CONS = { lucidpro: 40 };
   const PROP_PRESETS = {};
-  for (const f of PRESET_FIRMS) for (const pl of f.plans) for (const [k, target, dd, daily, maxQty] of pl.sizes)
-    PROP_PRESETS[`${pl.id}-${k}`] = { firm: f.firm, name: `${pl.plan} ${k}K`, start: k * 1000, dd, ddType: pl.ddType, stopAtStart: true, stopOffset: pl.off, daily, target, maxQty, consistency: pl.cons };
+  for (const f of PRESET_FIRMS) for (const pl of f.plans) for (const [k, target, dd, daily, maxQty] of pl.sizes) {
+    const direct = /direct/.test(pl.id);
+    PROP_PRESETS[`${pl.id}-${k}`] = { firm: f.firm, plan: pl.id, phase: direct ? 'funded' : 'eval', name: `${pl.plan} ${k}K${direct ? '' : ' (evaluation)'}`, start: k * 1000, dd, ddType: pl.ddType, stopAtStart: true, stopOffset: pl.off, daily, target, maxQty, consistency: pl.cons };
+    if (!direct) PROP_PRESETS[`${pl.id}-f-${k}`] = { firm: f.firm, plan: pl.id, phase: 'funded', name: `${pl.plan} ${k}K (${f.firm === 'MyFundedFutures' ? 'sim funded' : 'funded'})`, start: k * 1000, dd, ddType: pl.ddType, stopAtStart: true, stopOffset: pl.off, daily, target: 0, maxQty, consistency: FUNDED_CONS[pl.id] || 0 };
+  }
   const presetOptions = () => '<option value="">Custom</option>' + PRESET_FIRMS.map(f =>
     `<optgroup label="${f.firm}">${Object.entries(PROP_PRESETS).filter(([, v]) => v.firm === f.firm).map(([key, v]) => `<option value="${key}">${v.name}</option>`).join('')}</optgroup>`).join('');
   function applyPreset(key) {
@@ -4969,7 +5076,11 @@
         const buf = Math.max(0, +p.lockNear || 0);
         const atMax = +p.dd > 0 && ps0.toFloor !== null && ps0.toFloor <= buf;
         const dailyHit = ps0.daily > 0 && ps0.dailyUsed >= ps0.daily;
-        const preason = atMax ? (ps0.toFloor <= 0 ? `Prop max loss limit reached (${money(ps0.floor).replace(/^\+/, '')})` : `Only ${money(ps0.toFloor).replace(/^\+/, '')} left before your prop max loss limit`)
+        // a balance far below the floor can't be real (the firm closes the account at the floor): the rules don't fit
+        // this account, so don't lock on them; say so instead
+        const misfit = ps0.toFloor !== null && +p.dd > 0 && ps0.toFloor < -(+p.dd);
+        if (misfit) { propNotice = { until: Date.now() + 15000, text: `Prop rules don't match this account (balance ${money(ps0.eq).replace(/^\+/, '')}, max loss limit ${money(ps0.floor).replace(/^\+/, '')}). Wick isn't locking on them. Check Prop settings.` }; }
+        const preason = misfit ? '' : atMax ? (ps0.toFloor <= 0 ? `Prop max loss limit reached (${money(ps0.floor).replace(/^\+/, '')})` : `Only ${money(ps0.toFloor).replace(/^\+/, '')} left before your prop max loss limit`)
           : dailyHit ? `Prop daily loss limit hit (${money(-ps0.dailyUsed)} of ${money(-ps0.daily)})` : '';
         if (preason && !lockedNow() && !unlockedToday()) {
           if (flat && Date.now() - posCache.at > 300) { await pollPositions(); flat = openPositionQty() === 0; }
@@ -4989,6 +5100,7 @@
     }
     eodCheck();
     if (eodNotice && eodNotice.until > Date.now()) out.push({ kind: 'info', act: 'share', text: eodNotice.text });
+    if (propNotice && propNotice.until > Date.now()) out.push({ kind: 'info', text: propNotice.text });
     // a newer Wick is ready: one Windows notification per version (click it to reload TradingView) instead of a banner over the chart
     if (VIA_CDP && bridge.up && bridge.status && bridge.status.scriptVersion && newerVer(bridge.status.scriptVersion, VERSION) && bridge.reloadNoted !== bridge.status.scriptVersion) {
       bridge.reloadNoted = bridge.status.scriptVersion;
@@ -6187,6 +6299,8 @@
       ${dep('#pOn', `
         <div class="card"><div class="sub" id="pLive"></div></div>
         ${grp('Account', `
+          ${item('This account', 'Each account keeps its own rules.', '<span class="hint" id="pAcct">–</span>', 'An evaluation and the funded account you get after passing are different accounts in TradingView. When you switch to (or get) a new one, Wick recognises it (e.g. MyFundedFutures: MFFUEV… is an evaluation, MFFUSF… is sim funded) and picks its rules. Change anything here and it stays with this account.')}
+          ${item('Balance shows only profit / loss', 'Some funded accounts start at $0.', '<input type="checkbox" id="pPnl">', 'MyFundedFutures Builder and Flex sim funded accounts show your profit / loss as the balance (starting at $0). With this on, Wick counts your balance as the starting balance below plus what TradingView shows. Wick switches it on by itself when the balance is clearly profit / loss.')}
           ${item('Starting balance ($)', '', '<input type="number" id="pStart" min="0" max="10000000" step="1000">')}
           ${item('Max loss limit ($)', 'Your firm\'s max loss (drawdown).', '<input type="number" id="pDd" min="0" max="1000000" step="100">')}
           ${item('Max loss type', 'Check your firm\'s rules.', '<select id="pType"><option value="eod">Trailing, end of day</option><option value="intraday">Trailing, intraday</option><option value="static">Static</option></select>', 'End of day trails your highest closing balance. Intraday trails your highest equity, including open P&amp;L. Static never moves.')}
@@ -7191,6 +7305,7 @@
     $('#zStop').oninput = e => { const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) { S.risk.sizeStop = v; save('risk'); renderSize(); } };
     bindChk('#pOn', 'prop', 'on'); bindNum('#pStart', 'prop', 'start'); bindNum('#pDd', 'prop', 'dd');
     bindSel('#pType', 'prop', 'ddType'); bindChk('#pStop', 'prop', 'stopAtStart'); bindNum('#pDaily', 'prop', 'daily');
+    bindChk('#pPnl', 'prop', 'pnlOnly');
     bindNum('#pTarget', 'prop', 'target'); bindNum('#pMax', 'prop', 'maxQty'); bindNum('#pLock', 'prop', 'lockNear'); bindChk('#pEnforce', 'prop', 'enforce'); bindNum('#pOff', 'prop', 'stopOffset');
     $('#pPreset').onchange = e => {
       if (rulesFrozen()) { e.target.value = S.prop.preset || ''; flashBanner(); return; }
@@ -7252,6 +7367,8 @@
       $('#zAtr').closest('.item').style.display = classic || r.sizeStopMode === 'manual' ? 'none' : '';
       $('#zStop').closest('.item').querySelector('.txt b').textContent = classic ? 'Stop distance' : 'My stop';
       $('#pOn').checked = !!p.on; $('#pStart').value = p.start; $('#pDd').value = p.dd; $('#pType').value = p.ddType; $('#pStop').checked = !!p.stopAtStart;
+      $('#pPnl').checked = !!p.pnlOnly;
+      { const pr = PROP_PRESETS[p.preset]; $('#pAcct').textContent = p.curAcct ? `${p.curAcct}${pr ? ' · ' + pr.name : ''}` : 'Not connected'; }
       $('#pDaily').value = p.daily; $('#pTarget').value = p.target; $('#pMax').value = p.maxQty; $('#pLock').value = p.lockNear; $('#pEnforce').checked = p.enforce !== false; $('#pOff').value = p.stopOffset || 0;
       presetSync();
       $('#pCons').value = p.consistency || 0; $('#pDays').value = p.planDays || 0; $('#pBest').value = p.bestDay || 0; $('#pConsLock').checked = !!p.consLock;
@@ -8161,7 +8278,7 @@
   function bridgeStop() { clearTimeout(bridge.timer); if (bridge.ws) try { bridge.ws.close(); } catch (e) {} }
   function lockInfo() {
     const st = riskLoad();
-    return { lockDay: st.lockDay ?? null, lockReason: st.lockReason || '', lockedAt: st.lockedAt || 0, unlocked: !!st.unlocked, unlockedAt: st.unlockedAt || 0, from: WICK_HOME ? 'Wick app' : IN_APP ? 'desktop app' : 'browser' };
+    return { lockDay: st.lockDay ?? null, lockReason: st.lockReason || '', lockedAt: st.lockedAt || 0, unlocked: !!st.unlocked, unlockedAt: st.unlockedAt || 0, autoVoid: !!st.autoVoid, from: WICK_HOME ? 'Wick app' : IN_APP ? 'desktop app' : 'browser' };
   }
   // Apply a lock/unlock that happened somewhere else (same rules as the shared lockout file).
   function mergeLock(f) {
@@ -8170,12 +8287,12 @@
     const hereLocked = st.lockDay === today && !!st.lockReason;
     const thereToday = f.lockDay === today && !!f.lockReason;
     if (!thereToday) { if (hereLocked) bridgeSend({ t: 'risk', data: lockInfo() }); return; }
-    if (!hereLocked && !st.unlocked) {
+    if ((!hereLocked && !st.unlocked) || (st.autoVoid && st.unlocked && !f.unlocked && (f.lockedAt || 0) > (st.unlockedAt || 0))) {
       if (f.unlocked) return;
-      st.lockDay = today; st.lockReason = /\(in the /.test(f.lockReason) ? f.lockReason : `${f.lockReason} (in the ${f.from || 'other window'})`; st.lockedAt = f.lockedAt || Date.now(); st.unlocked = false;
+      st.lockDay = today; st.lockReason = /\(in the /.test(f.lockReason) ? f.lockReason : `${f.lockReason} (in the ${f.from || 'other window'})`; st.lockedAt = f.lockedAt || Date.now(); st.unlocked = false; st.autoVoid = false;
       riskSave(st); bc && bc.postMessage({ type: 'risk' }); playSound('tone:alarm'); applyLock();
     } else if (hereLocked && !st.unlocked && f.unlocked && (f.unlockedAt || 0) >= (st.lockedAt || 0) - 60000) {
-      st.unlocked = true; st.unlockedAt = f.unlockedAt; riskSave(st); bc && bc.postMessage({ type: 'risk' }); applyLock();
+      st.unlocked = true; st.unlockedAt = f.unlockedAt; st.autoVoid = !!f.autoVoid; riskSave(st); bc && bc.postMessage({ type: 'risk' }); applyLock();
     }
   }
   function applyRemoteSettings(data, at) {
@@ -8186,6 +8303,8 @@
     try { localStorage.setItem('tvwp_settings', JSON.stringify(next)); localStorage.setItem('tvwp_settings_at', String(at || Date.now())); } catch (e) {}
     const was = JSON.stringify(cur);
     S = readSettings();
+    // this window's account keeps its own rules (the other window may be on another account)
+    try { const pa = S.prop.accts && S.prop.curAcct && S.prop.accts[S.prop.curAcct]; if (pa) for (const k of PROP_RULE_KEYS) if (k in pa) S.prop[k] = pa[k]; } catch (e) {}
     if (JSON.stringify(S) === was) return;
     for (const t of ['wall', 'candles', 'extras', 'alloff', 'sounds', 'ind', 'risk', 'journal', 'draw']) { try { applyPart(t); } catch (e) {} }
   }

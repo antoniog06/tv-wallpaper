@@ -1,3 +1,7 @@
-Wick 1.8.13 — fix: drawings moved when you changed timeframe.
+Wick 1.8.14 — prop tracker knows which account you're on.
 
-A drawing placed on one timeframe (e.g. 3m) showed up in the wrong place on another (e.g. 1m). Wick kept the previous timeframe's bar times when TradingView loaded the same number of bars. It now re-reads the bars on every timeframe or symbol switch, so drawings stay at the same time and price on every timeframe. The magnet also uses the live high / low of the bar still forming.
+- Each account keeps its own rules. When you pass and get a funded account (a new account in TradingView), Wick recognises it and switches to its rules. MyFundedFutures names tell it everything: MFFUEV… = evaluation, MFFUSF… = sim funded, BLDR = Builder, PRO, RPD = Rapid.
+- Balances that show only profit / loss (MFFU Builder and Flex sim funded start at $0.00) are counted as starting balance + profit / loss, so $0.00 no longer reads as "max loss limit reached".
+- A lock that came from the wrong rules lifts by itself once the right rules are in. A real limit later the same day still locks.
+- New presets: MFFU Builder 25K / 50K, and a funded version of every evaluation preset (no profit target; LucidPro funded keeps 40% consistency).
+- Prop settings show the account you're on and a "Balance shows only profit / loss" switch.
