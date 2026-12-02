@@ -1,4 +1,3 @@
-Wick 1.8.20 — Prop tracker in the Wick app window.
+Wick 1.8.21 — prop detection reads the account name.
 
-- The Wick app window now shows the account connected in TradingView, live: its detected plan and rules, equity, room before the max loss limit and daily loss used. Before, it showed the last account it remembered.
-- Started tracking partway through the day? Trades Wick recorded earlier today count toward the daily loss limit.
+TradingView gives Wick an account id (e.g. D74973251) that says nothing about the firm or plan; the name you see in the trading panel (e.g. MFFUSFBLDR511310007) does. Wick now reads the name from TradingView's account list (or its account selector) and detects from it, so an MFFU Builder sim funded account no longer shows as Lucid Flex. The Prop tracker shows the account by its name.

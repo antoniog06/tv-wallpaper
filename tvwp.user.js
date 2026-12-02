@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.20
+// @version      3.34.21
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.20';
+  const VERSION = '3.34.21';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -4287,6 +4287,30 @@
   function riskSave(st) { try { localStorage.setItem(RISK_KEY, JSON.stringify(st)); } catch (e) {} }
 
   // Live account numbers from TradingView's account panel (works for any broker).
+  /* An account has an id (e.g. Tradovate's D74973251) and the name you see in the trading panel (MFFUSFBLDR511310007).
+     The name says the firm, stage and plan, so that's what Wick reads. Names come from TradingView's account list. */
+  const acctNames = {}; let acctNameAsk = 0, acctNameFirst = 0;
+  function acctName(b, id) {
+    if (acctNames[id]) return acctNames[id];
+    if (!acctNameFirst) acctNameFirst = Date.now();
+    if (Date.now() - acctNameAsk > 3000) {
+      acctNameAsk = Date.now();
+      try {
+        if (typeof b.accountsMetainfo === 'function') Promise.resolve(b.accountsMetainfo()).then(list => {
+          for (const a of list || []) if (a && a.id != null) acctNames[String(a.id)] = String(a.name || a.title || a.id);
+        }).catch(() => {});
+      } catch (e) {}
+      // TradingView's account selector, if its list isn't available
+      if (typeof b.accountsMetainfo !== 'function' || Date.now() - acctNameFirst > 6000) try {
+        for (const el of document.querySelectorAll('[class*="account" i], [data-name*="account" i]')) {
+          if (el.closest('#tvwp-host')) continue;
+          const t = (el.textContent || '').trim().split(/\s+/)[0] || '';
+          if (/^[A-Z][A-Z0-9_-]{7,}$/.test(t) && /\d/.test(t) && /[A-Z]{3}/.test(t) && t !== id) { acctNames[id] = t; break; }
+        }
+      } catch (e) {}
+    }
+    return acctNames[id] || '';
+  }
   function acctValues() {
     const out = {};
     try {
@@ -4305,6 +4329,7 @@
         else if (/balance|cash/i.test(label) && out.balance === undefined) out.balance = v;
       }
       try { out.account = String(b.currentAccount()); } catch (e) {}
+      if (out.account) { out.accountName = acctName(b, out.account); out.nameWait = !out.accountName && typeof b.accountsMetainfo === 'function' && Date.now() - acctNameFirst < 6000; }
       // TradingView's own Paper Trading account (never a prop account)
       try { const mi = typeof b.metainfo === 'function' ? b.metainfo() : null; out.paper = /^paper/i.test(String((mi && (mi.id || mi.title || mi.name)) || '')); } catch (e) {}
       if (out.equity === undefined && out.balance !== undefined) out.equity = out.balance + (out.unrealized || 0);
@@ -4815,7 +4840,7 @@
   // the preset for this account: firm, stage and plan from its name; size from its balance (or the rules you had);
   // what's missing comes from the account you were on (passing an evaluation gives a funded account of the same plan)
   function propDetect(av, p, isNew) {
-    const dc = acctDecode(av.account), prev = PROP_PRESETS[p.preset];
+    const dc = acctDecode(av.accountName || av.account), prev = PROP_PRESETS[p.preset];
     let plan = dc.plan || (prev && (!dc.firm || prev.firm === dc.firm) ? prev.plan : '');
     if (plan === 'mffubuilder' && p.mllLow) plan = 'mffubuilder15';      // Builder 50K bought with the $1,500 max loss option
     if (plan === 'mffubuilder15' && !p.mllLow) plan = 'mffubuilder';
@@ -4839,7 +4864,8 @@
   function shownIsPnl(bal, start) { return isFinite(bal) && +start >= 5000 && Math.abs(bal) < +start * 0.4; }
   function propSync(av) {
     const p = S.prop;
-    if (!p.on || !av || av.paper || !av.account || !isFinite(av.balance)) return;
+    if (!p.on || !av || av.paper || !av.account || !isFinite(av.balance) || av.nameWait) return;   // (wait a moment for the account's name)
+    p.acctNames = p.acctNames || {}; if (av.accountName && p.acctNames[av.account] !== av.accountName) p.acctNames[av.account] = av.accountName;
     const id = av.account; p.accts = p.accts || {};
     let changed = false, note = '';
     if (p.curAcct !== id) {
@@ -4856,7 +4882,7 @@
         prof.pnlOnly = pnl;
         p.accts[id] = prof;
         // say so only when something changed (a recognised account, a profit / loss balance, or a switch from another account)
-        if ((pr && key !== p.preset) || pnl || p.curAcct) note = `New account ${id}: ${pr ? pr.name : `${dc.firm || 'prop account'} ${phase === 'funded' ? '(funded)' : '(evaluation)'}`}. Wick switched to its rules${pnl ? `, and counts your balance as $${(+prof.start).toLocaleString()} + the profit / loss TradingView shows` : ''}. Check Prop settings if anything's off.`;
+        if ((pr && key !== p.preset) || pnl || p.curAcct) note = `New account ${av.accountName || id}: ${pr ? pr.name : `${dc.firm || 'prop account'} ${phase === 'funded' ? '(funded)' : '(evaluation)'}`}. Wick switched to its rules${pnl ? `, and counts your balance as $${(+prof.start).toLocaleString()} + the profit / loss TradingView shows` : ''}. Check Prop settings if anything's off.`;
       }
       for (const k of PROP_RULE_KEYS) if (k in prof) p[k] = prof[k];
       p.curAcct = id; changed = true;
@@ -4870,7 +4896,7 @@
     // Auto-detect (the default): the preset follows the account, also for accounts Wick already knew
     if (!changed && !rulesFrozen()) {
       const det = propDetect(av, p, false);
-      if (propUse(p, det)) { changed = true; if (!note) note = `Prop preset for ${id}: ${det.pr.name} (detected). Pick another one in Prop settings if it's wrong.`; }
+      if (propUse(p, det)) { changed = true; if (!note) note = `Prop preset for ${av.accountName || id}: ${det.pr.name} (detected). Pick another one in Prop settings if it's wrong.`; }
       else if (!det.pr && p.preset) { p.presetAuto = false; changed = true; }   // can't tell this account's plan: keep the preset you picked
     }
     p.lastAcct = id;   // the Wick app window (no account of its own) shows this account's rules
@@ -4923,14 +4949,14 @@
     if (WICK_HOME || !S.prop.on || !bridge.up) return;
     const av = acctValues(); if (!av || av.paper || !av.account) return;
     const ps = propState(av), rules = {}; for (const k of PROP_RULE_KEYS) rules[k] = S.prop[k];
-    const data = { acct: av.account, rules, ps, at: Date.now() }, sig = JSON.stringify({ ...data, at: 0 });
+    const data = { acct: av.account, name: av.accountName || '', rules, ps, at: Date.now() }, sig = JSON.stringify({ ...data, at: 0 });
     if (sig === propSentSig && Date.now() - propSentAt < 5000) return;
     propSentSig = sig; propSentAt = Date.now(); bridgeSend({ t: 'prop', data });
   }
   const remotePropFresh = () => WICK_HOME && remoteProp && Date.now() - remoteProp.got < 20000 ? remoteProp.data : null;
   function propLiveState() {
     const rp = remotePropFresh();
-    if (rp) { const p = S.prop; for (const k of PROP_RULE_KEYS) if (k in rp.rules) p[k] = rp.rules[k]; p.lastAcct = rp.acct; return rp.ps; }
+    if (rp) { const p = S.prop; for (const k of PROP_RULE_KEYS) if (k in rp.rules) p[k] = rp.rules[k]; p.lastAcct = rp.acct; if (rp.name) { p.acctNames = p.acctNames || {}; p.acctNames[rp.acct] = rp.name; } return rp.ps; }
     return propState(acctValues());
   }
   function propState(av) {
@@ -7458,7 +7484,7 @@
       if (unknown && $('#pPick').getRootNode().activeElement !== $('#pPick')) $('#pPick').value = PROP_PRESETS[p.preset] ? p.preset : '';
       const stopAt = +p.start + (+p.stopOffset || 0);
       const rows = [
-        ['Account', id ? `${id}${p.curAcct || live ? '' : ' (last connected)'}` : 'Connect your account in TradingView\'s trading panel'],
+        ['Account', id ? `${(p.acctNames && p.acctNames[id]) || id}${p.curAcct || live ? '' : ' (last connected)'}` : 'Connect your account in TradingView\'s trading panel'],
         ['Detected', pr ? pr.name : id ? 'Not recognised: pick your plan below' : '–'],
         ['Balance', p.pnlOnly ? `${usd(p.start)} + the profit / loss TradingView shows` : `${usd(p.start)} starting balance`],
         ['Max loss limit', +p.dd ? `${usd(p.dd)}, ${p.ddType === 'static' ? 'static' : p.ddType === 'intraday' ? 'trailing intraday' : 'trailing end of day'}${p.ddType !== 'static' && p.stopAtStart ? `, stops at ${usd(stopAt)}` : ''}` : 'None'],
