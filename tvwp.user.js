@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.12
+// @version      3.34.13
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.12';
+  const VERSION = '3.34.13';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2225,7 +2225,11 @@
     try {
       const cw = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget;
       const m = cw.model(), ms = m.mainSeries(), ts = m.timeScale(), ps = ms.priceScale(), fv = ms.firstValue();
-      const b = ms.bars(), sig = [b.size(), b.firstIndex(), b.lastIndex()].join('|');
+      // re-read the bars whenever they're different bars, not just a different count: after a timeframe or symbol switch
+      // TradingView often loads the same number of bars under the same index numbers (the old check kept the previous
+      // timeframe's times, so drawings landed somewhere else on the new timeframe)
+      const b = ms.bars(), fi = b.firstIndex(), li = b.lastIndex(), v0 = fi != null && b.valueAt(fi), v1 = li != null && b.valueAt(li);
+      const sig = [b.size(), fi, li, v0 && v0[0], v1 && v1[0], drRes(), chartSymbol()].join('|');
       if (sig !== DR.barsSig) {
         DR.bars = readBars(ms); DR.barsSig = sig;
         const t = DR.bars.t, ix = DR.bars.idx, diffs = [];
@@ -2234,6 +2238,9 @@
         DR.step = diffs.length ? diffs[diffs.length >> 1] : 60;
       }
       if (!DR.bars || !DR.bars.t.length) return null;
+      // the bar still forming keeps changing: keep its open / high / low / close current (for the magnet)
+      const B = DR.bars, n = B.t.length - 1;
+      if (v1 && B.idx[n] === li && B.t[n] === v1[0]) { B.o[n] = v1[1]; B.h[n] = v1[2]; B.l[n] = v1[3]; B.c[n] = v1[4]; }
       return { ts, ps, fv, d: DR.bars, step: DR.step || 60 };
     } catch (e) { return null; }
   }
