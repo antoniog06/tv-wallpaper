@@ -1,3 +1,6 @@
-Wick 1.8.15 — fix: info notes on the chart were squeezed into a narrow unreadable column.
+Wick 1.8.16 — prop preset picks itself.
 
-They borrowed the style of Wick's small round help icons. They're normal dark banners again. The prop-account note is now one short line (gone after 45 s); the full details go to a Windows notification.
+- Firm preset now has "Auto-detect from your account" (the default): Wick picks the preset from the account connected in TradingView, every time, and shows "Detected: …" under it.
+- Change a rule by hand (e.g. a $1,500 max loss) and it stays (the preset shows Custom). Pick Auto-detect again to go back.
+- An account Wick can't identify keeps the preset you pick.
+- The Wick app window shows the rules of the account last connected in TradingView.

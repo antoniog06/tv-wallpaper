@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.15
+// @version      3.34.16
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.15';
+  const VERSION = '3.34.16';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -4794,7 +4794,7 @@
   /* ---- which account is this? Each account keeps its own rules (an evaluation and the funded account you get after
      passing are different accounts). A new account is recognised from its name, e.g. MyFundedFutures:
      MFFUEV… = evaluation, MFFUSF… = sim funded, then the plan (BLDR = Builder, PRO, RPD = Rapid …). ---- */
-  const PROP_RULE_KEYS = ['preset', 'start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency', 'pnlOnly'];
+  const PROP_RULE_KEYS = ['preset', 'presetAuto', 'start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency', 'pnlOnly'];
   function acctDecode(name) {
     const n = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const r = { firm: '', phase: '', plan: '' };
@@ -4812,6 +4812,26 @@
   }
   const SIZES_OF = plan => [...new Set(Object.values(PROP_PRESETS).filter(v => v.plan === plan).map(v => v.start))];
   let propNotice = null;   // { until, text }
+  // the preset for this account: firm, stage and plan from its name; size from its balance (or the rules you had);
+  // what's missing comes from the account you were on (passing an evaluation gives a funded account of the same plan)
+  function propDetect(av, p, isNew) {
+    const dc = acctDecode(av.account), prev = PROP_PRESETS[p.preset];
+    const plan = dc.plan || (prev && (!dc.firm || prev.firm === dc.firm) ? prev.plan : '');
+    const phase = dc.phase || (isNew && prev && prev.plan === plan && prev.phase === 'eval' && p.curAcct ? 'funded' : prev && prev.plan === plan ? prev.phase : '') || 'eval';
+    const pnl = shownIsPnl(av.balance, p.start || 50000);
+    const ref = pnl ? (+p.start || 50000) : av.balance;
+    const sizes = plan ? SIZES_OF(plan) : [];
+    let start = sizes.length ? sizes.reduce((a, b) => Math.abs(b - ref) < Math.abs(a - ref) ? b : a) : (pnl ? +p.start || 50000 : Math.round(av.balance / 1000) * 1000);
+    if (!pnl && Math.abs(start - av.balance) > start * 0.15) start = Math.round(av.balance / 1000) * 1000;
+    const key = plan ? `${plan}${phase === 'funded' && !/direct/.test(plan) ? '-f' : ''}-${start / 1000}` : '';
+    return { dc, phase, pnl, start, key: PROP_PRESETS[key] ? key : '', pr: PROP_PRESETS[key] || null };
+  }
+  function propUse(p, det) {   // put the detected preset's rules in
+    if (!det.pr) return false;
+    if (p.preset === det.key && ['start', 'dd', 'ddType', 'daily', 'target', 'consistency'].every(k => String(det.pr[k]) === String(p[k]))) return false;
+    p.preset = det.key; for (const k of ['start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency']) p[k] = det.pr[k];
+    return true;
+  }
   // Some firms' accounts show only your profit / loss as the balance (MyFundedFutures Builder and Flex sim funded start at $0).
   // Then Wick counts your balance as start + what's shown.
   function shownIsPnl(bal, start) { return isFinite(bal) && +start >= 5000 && Math.abs(bal) < +start * 0.4; }
@@ -4825,20 +4845,12 @@
       let prof = p.accts[id];
       if (!prof) {
         // a new account: work out firm, stage, plan and size, starting from the account you were on
-        const dc = acctDecode(id), prev = PROP_PRESETS[p.preset];
-        let plan = dc.plan || (prev && (!dc.firm || prev.firm === dc.firm) ? prev.plan : '');
-        const phase = dc.phase || (prev && prev.plan === plan && prev.phase === 'eval' && p.curAcct ? 'funded' : prev ? prev.phase : '') || 'eval';
-        const pnl = shownIsPnl(av.balance, p.start || 50000);
-        const sizes = plan ? SIZES_OF(plan) : [];
-        let start = pnl ? (+p.start || 50000) : av.balance;
-        if (sizes.length) start = sizes.reduce((a, b) => Math.abs(b - (pnl ? +p.start || 50000 : av.balance)) < Math.abs(a - (pnl ? +p.start || 50000 : av.balance)) ? b : a);
-        if (!pnl && Math.abs(start - av.balance) > start * 0.15) start = Math.round(av.balance / 1000) * 1000;
-        const key = plan ? `${plan}${phase === 'funded' && !/direct/.test(plan) ? '-f' : ''}-${start / 1000}` : '';
-        const pr = PROP_PRESETS[key];
+        const det = propDetect(av, p, true), pr = det.pr, key = det.key, pnl = det.pnl, dc = det.dc, phase = det.phase;
         prof = { auto: true, seen: Date.now() };
         for (const k of PROP_RULE_KEYS) prof[k] = p[k];
+        prof.presetAuto = true;
         if (pr) { prof.preset = key; for (const k of ['start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency']) prof[k] = pr[k]; }
-        else { prof.preset = ''; prof.start = start; }
+        else { prof.preset = ''; prof.start = det.start; }
         prof.pnlOnly = pnl;
         p.accts[id] = prof;
         // say so only when something changed (a recognised account, a profit / loss balance, or a switch from another account)
@@ -4853,6 +4865,13 @@
       p.pnlOnly = pnlNow; changed = true;
       if (!note) note = pnlNow ? `Your account shows only profit / loss as its balance. Wick now counts it as $${(+p.start).toLocaleString()} + what's shown.` : '';
     }
+    // Auto-detect (the default): the preset follows the account, also for accounts Wick already knew
+    if (p.presetAuto !== false && !changed && !rulesFrozen()) {
+      const det = propDetect(av, p, false);
+      if (propUse(p, det)) { changed = true; if (!note) note = `Prop preset for ${id}: ${det.pr.name} (detected). Pick another one in Prop settings if it's wrong.`; }
+      else if (!det.pr && p.preset) { p.presetAuto = false; changed = true; }   // can't tell this account's plan: keep the preset you picked
+    }
+    p.lastAcct = id;   // the Wick app window (no account of its own) shows this account's rules
     if (p.accts[id]) for (const k of PROP_RULE_KEYS) p.accts[id][k] = p[k];   // edits in Prop settings stay with this account
     if (changed) {
       save('prop');
@@ -4879,6 +4898,21 @@
     const before = propNotice && propNotice.until > Date.now() ? propNotice.text + ' · ' : '';
     propNotice = { until: Date.now() + 45000, text: before + 'lock lifted (it came from the wrong rules)' };
     bridgeSend({ t: 'notify', key: 'prop-unlock-' + Date.now(), title: 'Wick: lock lifted', body: `"${L.lockReason}" came from the wrong account rules. With this account's rules you're inside your limits.` });
+  }
+  // a rule you change by hand stays (the preset stops following the account); in the Wick app window (no account of its
+  // own) edits go to the account last connected in TradingView
+  function propHandEdit(sec, key) {
+    if (sec !== 'prop') return;
+    if (['start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency'].includes(key)) S.prop.presetAuto = false;
+    propEditSync();
+  }
+  function propEditSync() {
+    const p = S.prop, id = p.curAcct || p.lastAcct;
+    if (id && p.accts && p.accts[id]) for (const k of PROP_RULE_KEYS) p.accts[id][k] = p[k];
+  }
+  function propViewLast() {   // Wick app window: show the rules of the account last connected in TradingView
+    const p = S.prop, pa = !p.curAcct && p.lastAcct && p.accts && p.accts[p.lastAcct];
+    if (pa) for (const k of PROP_RULE_KEYS) if (k in pa) p[k] = pa[k];
   }
   function propState(av) {
     const p = S.prop;
@@ -4962,7 +4996,7 @@
     PROP_PRESETS[`${pl.id}-${k}`] = { firm: f.firm, plan: pl.id, phase: direct ? 'funded' : 'eval', name: `${pl.plan} ${k}K${direct ? '' : ' (evaluation)'}`, start: k * 1000, dd, ddType: pl.ddType, stopAtStart: true, stopOffset: pl.off, daily, target, maxQty, consistency: pl.cons };
     if (!direct) PROP_PRESETS[`${pl.id}-f-${k}`] = { firm: f.firm, plan: pl.id, phase: 'funded', name: `${pl.plan} ${k}K (${f.firm === 'MyFundedFutures' ? 'sim funded' : 'funded'})`, start: k * 1000, dd, ddType: pl.ddType, stopAtStart: true, stopOffset: pl.off, daily, target: 0, maxQty, consistency: FUNDED_CONS[pl.id] || 0 };
   }
-  const presetOptions = () => '<option value="">Custom</option>' + PRESET_FIRMS.map(f =>
+  const presetOptions = () => '<option value="auto">Auto-detect from your account</option><option value="">Custom</option>' + PRESET_FIRMS.map(f =>
     `<optgroup label="${f.firm}">${Object.entries(PROP_PRESETS).filter(([, v]) => v.firm === f.firm).map(([key, v]) => `<option value="${key}">${v.name}</option>`).join('')}</optgroup>`).join('');
   function applyPreset(key) {
     const pr = PROP_PRESETS[key];
@@ -7278,9 +7312,9 @@
     // sec is the settings section name; always read S[sec] at the time of the change (S is replaced when another tab saves)
     const FROZEN = new Set(['#pPreset', '#pOff', '#pCons', '#pConsLock', '#kOn', '#kLoss', '#kTrades', '#kProfit', '#pLock', '#kSyms', '#pOn', '#pDd', '#pDaily', '#pEnforce', '#pType', '#pStart', '#pStop']);
     const frozenNo = id => { if (!FROZEN.has(id) || !rulesFrozen()) return false; renderRiskInputs(); renderRiskPages(); flashBanner(); return true; };
-    const bindNum = (id, sec, key) => { $(id).onchange = e => { if (frozenNo(id)) return; const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) { S[sec][key] = v; save(sec); } else e.target.value = S[sec][key]; riskTick(); renderRiskPages(); }; };
-    const bindSel = (id, sec, key, numeric) => { $(id).onchange = e => { if (frozenNo(id)) return; S[sec][key] = numeric ? +e.target.value : e.target.value; save(sec); riskTick(); renderRiskPages(); if (sec === 'risk') renderRiskInputs(); }; };
-    const bindChk = (id, sec, key, after) => { $(id).onchange = e => { if (frozenNo(id)) return; S[sec][key] = e.target.checked; if (after) after(); save(sec); riskTick(); renderRiskPages(); }; };
+    const bindNum = (id, sec, key) => { $(id).onchange = e => { if (frozenNo(id)) return; const v = parseFloat(e.target.value); if (isFinite(v) && v >= 0) { S[sec][key] = v; propHandEdit(sec, key); save(sec); } else e.target.value = S[sec][key]; riskTick(); renderRiskPages(); }; };
+    const bindSel = (id, sec, key, numeric) => { $(id).onchange = e => { if (frozenNo(id)) return; S[sec][key] = numeric ? +e.target.value : e.target.value; propHandEdit(sec, key); save(sec); riskTick(); renderRiskPages(); if (sec === 'risk') renderRiskInputs(); }; };
+    const bindChk = (id, sec, key, after) => { $(id).onchange = e => { if (frozenNo(id)) return; S[sec][key] = e.target.checked; if (after) after(); propHandEdit(sec, key); save(sec); riskTick(); renderRiskPages(); }; };
     bindChk('#kCounter', 'risk', 'counter', () => renderCounter());
     bindChk('#kOn', 'risk', 'lockOn', () => { if (S.risk.lockOn && !S.rec.on) { S.rec.on = true; recStartFresh(); save('journal'); } });
     $('#kSyms').onchange = e => {
@@ -7313,8 +7347,10 @@
     bindChk('#pPnl', 'prop', 'pnlOnly');
     bindNum('#pTarget', 'prop', 'target'); bindNum('#pMax', 'prop', 'maxQty'); bindNum('#pLock', 'prop', 'lockNear'); bindChk('#pEnforce', 'prop', 'enforce'); bindNum('#pOff', 'prop', 'stopOffset');
     $('#pPreset').onchange = e => {
-      if (rulesFrozen()) { e.target.value = S.prop.preset || ''; flashBanner(); return; }
-      applyPreset(e.target.value); save('prop'); riskTick(); renderRiskInputs(); renderRiskPages(); syncDeps();
+      if (rulesFrozen()) { e.target.value = S.prop.presetAuto !== false ? 'auto' : S.prop.preset || ''; flashBanner(); return; }
+      if (e.target.value === 'auto') { S.prop.presetAuto = true; const av = acctValues(); if (av && !av.paper && av.account) { const det = propDetect(av, S.prop, false); propUse(S.prop, det); } }
+      else { S.prop.presetAuto = false; applyPreset(e.target.value); }
+      propEditSync(); save('prop'); riskTick(); renderRiskInputs(); renderRiskPages(); syncDeps();
     };
     bindNum('#pCons', 'prop', 'consistency'); bindNum('#pDays', 'prop', 'planDays'); bindNum('#pBest', 'prop', 'bestDay'); bindChk('#pConsLock', 'prop', 'consLock');
     $('#pReset').onclick = () => {
@@ -7350,6 +7386,7 @@
     $('#kConfirm').onclick = () => { if (!phraseOk() || !lockedNow()) return; unlockReset(); unlockEarly(); renderRiskPages(); };
     $('#kCancel').onclick = unlockReset;
     function renderRiskInputs() {
+      propViewLast();
       const r = S.risk, p = S.prop, n = S.news;
       $('#kOn').checked = !!r.lockOn; $('#kLoss').value = r.maxLoss; $('#kTrades').value = r.maxTrades; $('#kCounter').checked = r.counter !== false; if ($('#kSyms').getRootNode().activeElement !== $('#kSyms')) $('#kSyms').value = r.symOnly || ''; $('#kProfit').value = r.profitLock; $('#kWarn').value = String(r.warnPct);
       $('#zSym').value = r.sizeSym || ''; $('#zMode').value = r.sizeMode; $('#zRisk').value = r.sizeMode === 'pct' ? r.sizePct : r.sizeRisk; $('#zStop').value = r.sizeStop; $('#zUnit').value = r.sizeUnit;
@@ -7373,7 +7410,7 @@
       $('#zStop').closest('.item').querySelector('.txt b').textContent = classic ? 'Stop distance' : 'My stop';
       $('#pOn').checked = !!p.on; $('#pStart').value = p.start; $('#pDd').value = p.dd; $('#pType').value = p.ddType; $('#pStop').checked = !!p.stopAtStart;
       $('#pPnl').checked = !!p.pnlOnly;
-      { const pr = PROP_PRESETS[p.preset]; $('#pAcct').textContent = p.curAcct ? `${p.curAcct}${pr ? ' · ' + pr.name : ''}` : 'Not connected'; }
+      { const pr = PROP_PRESETS[p.preset], id = p.curAcct || p.lastAcct; $('#pAcct').textContent = id ? `${id}${pr ? ' · ' + pr.name : ''}${p.curAcct ? '' : ' (last connected)'}` : 'Not connected'; }
       $('#pDaily').value = p.daily; $('#pTarget').value = p.target; $('#pMax').value = p.maxQty; $('#pLock').value = p.lockNear; $('#pEnforce').checked = p.enforce !== false; $('#pOff').value = p.stopOffset || 0;
       presetSync();
       $('#pCons').value = p.consistency || 0; $('#pDays').value = p.planDays || 0; $('#pBest').value = p.bestDay || 0; $('#pConsLock').checked = !!p.consLock;
@@ -7383,7 +7420,10 @@
     // the preset shows only while the fields still match it
     function presetSync() {
       const p = S.prop, pr = PROP_PRESETS[p.preset], sel = $('#pPreset');
-      const v = pr && ['start', 'dd', 'ddType', 'daily', 'target', 'consistency'].every(k => String(pr[k]) === String(p[k])) ? p.preset : '';
+      const match = pr && ['start', 'dd', 'ddType', 'daily', 'target', 'consistency'].every(k => String(pr[k]) === String(p[k]));
+      const v = p.presetAuto !== false && (match || !p.preset) ? 'auto' : match ? p.preset : '';
+      const sub = $('#pPreset').closest('.item') && $('#pPreset').closest('.item').querySelector('.txt small');
+      if (sub) sub.textContent = p.presetAuto !== false ? (pr ? `Detected: ${pr.name}` : 'Couldn\'t tell from this account: pick one.') : 'Fills in your account\'s rules.';
       if (sel && sel.value !== v && sel.getRootNode().activeElement !== sel) sel.value = v;
     }
     function renderConsPlan() {
@@ -8309,7 +8349,7 @@
     const was = JSON.stringify(cur);
     S = readSettings();
     // this window's account keeps its own rules (the other window may be on another account)
-    try { const pa = S.prop.accts && S.prop.curAcct && S.prop.accts[S.prop.curAcct]; if (pa) for (const k of PROP_RULE_KEYS) if (k in pa) S.prop[k] = pa[k]; } catch (e) {}
+    try { const id = S.prop.curAcct || S.prop.lastAcct, pa = S.prop.accts && id && S.prop.accts[id]; if (pa) for (const k of PROP_RULE_KEYS) if (k in pa) S.prop[k] = pa[k]; } catch (e) {}
     if (JSON.stringify(S) === was) return;
     for (const t of ['wall', 'candles', 'extras', 'alloff', 'sounds', 'ind', 'risk', 'journal', 'draw']) { try { applyPart(t); } catch (e) {} }
   }
