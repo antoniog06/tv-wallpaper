@@ -1,6 +1,3 @@
-Wick 1.8.17 — Prop tracker is auto-detect only.
+Wick 1.8.18 — MFFU Builder 50K max loss option.
 
-The Prop tracker page now has just the on/off switch, your live numbers and what Wick detected: the account, its plan and the rules it uses (balance, max loss limit and how it trails, daily loss limit, profit target, consistency, max contracts). Nothing to fill in.
-
-- If Wick can't tell an account's plan from its name, a single "Your plan" picker shows for that account.
-- Locking at the max loss / daily loss limit is always on (closing a trade always works).
+Builder 50K is sold with a $2,000 or a $1,500 max loss limit, and the account name doesn't say which. The Prop tracker now shows a "Max loss option" choice for Builder 50K accounts; pick yours once and Wick keeps it for that account.

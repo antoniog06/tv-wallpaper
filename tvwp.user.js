@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.17
+// @version      3.34.18
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.17';
+  const VERSION = '3.34.18';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -4794,7 +4794,7 @@
   /* ---- which account is this? Each account keeps its own rules (an evaluation and the funded account you get after
      passing are different accounts). A new account is recognised from its name, e.g. MyFundedFutures:
      MFFUEV… = evaluation, MFFUSF… = sim funded, then the plan (BLDR = Builder, PRO, RPD = Rapid …). ---- */
-  const PROP_RULE_KEYS = ['preset', 'presetAuto', 'start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency', 'pnlOnly'];
+  const PROP_RULE_KEYS = ['preset', 'presetAuto', 'mllLow', 'start', 'dd', 'ddType', 'stopAtStart', 'stopOffset', 'daily', 'target', 'maxQty', 'consistency', 'pnlOnly'];
   function acctDecode(name) {
     const n = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     const r = { firm: '', phase: '', plan: '' };
@@ -4816,7 +4816,9 @@
   // what's missing comes from the account you were on (passing an evaluation gives a funded account of the same plan)
   function propDetect(av, p, isNew) {
     const dc = acctDecode(av.account), prev = PROP_PRESETS[p.preset];
-    const plan = dc.plan || (prev && (!dc.firm || prev.firm === dc.firm) ? prev.plan : '');
+    let plan = dc.plan || (prev && (!dc.firm || prev.firm === dc.firm) ? prev.plan : '');
+    if (plan === 'mffubuilder' && p.mllLow) plan = 'mffubuilder15';      // Builder 50K bought with the $1,500 max loss option
+    if (plan === 'mffubuilder15' && !p.mllLow) plan = 'mffubuilder';
     const phase = dc.phase || (isNew && prev && prev.plan === plan && prev.phase === 'eval' && p.curAcct ? 'funded' : prev && prev.plan === plan ? prev.phase : '') || 'eval';
     const pnl = shownIsPnl(av.balance, p.start || 50000);
     const ref = pnl ? (+p.start || 50000) : av.balance;
@@ -4976,7 +4978,8 @@
     { firm: 'MyFundedFutures', plans: [
       { id: 'mffurapid', plan: 'MFFU Rapid', ddType: 'eod', off: 100, cons: 50, sizes: [[25, 1500, 1000, 0, 30], [50, 3000, 2000, 0, 50], [100, 6000, 3000, 0, 100], [150, 9000, 4500, 0, 150]] },
       { id: 'mffupro', plan: 'MFFU Pro', ddType: 'eod', off: 100, cons: 50, sizes: [[50, 3000, 2000, 0, 50], [100, 6000, 3000, 0, 100], [150, 9000, 4500, 0, 150]] },
-      { id: 'mffubuilder', plan: 'MFFU Builder', ddType: 'eod', off: 0, cons: 0, sizes: [[25, 1500, 1000, 600, 20], [50, 3000, 2000, 1000, 40]] }
+      { id: 'mffubuilder', plan: 'MFFU Builder', ddType: 'eod', off: 0, cons: 0, sizes: [[25, 1500, 1000, 600, 20], [50, 3000, 2000, 1000, 40]] },
+      { id: 'mffubuilder15', plan: 'MFFU Builder ($1,500 max loss)', ddType: 'eod', off: 0, cons: 0, sizes: [[50, 3000, 1500, 1000, 40]] }
     ] },
     { firm: 'Tradeify', plans: [
       { id: 'tradeifyselect', plan: 'Tradeify Select', ddType: 'eod', off: 100, cons: 40, sizes: [[25, 1500, 1000, 0, 10], [50, 3000, 2000, 0, 40], [100, 6000, 3000, 0, 80], [150, 9000, 4500, 0, 120]] },
@@ -6339,6 +6342,7 @@
       ${dep('#pOn', `
         <div class="card"><div class="sub" id="pLive"></div></div>
         <div class="card"><div class="rules" id="pRules"></div></div>
+        <div class="card" id="pMllBox" hidden>${item('Max loss option', 'Picked when you bought the account.', '<select id="pMll"><option value="">$2,000 (standard)</option><option value="1">$1,500 (lower-priced option)</option></select>', 'MyFundedFutures Builder 50K comes with a $2,000 or a $1,500 max loss limit, chosen at checkout. The account name doesn\'t say which, so pick yours once; Wick keeps it for this account.')}</div>
         <div class="card" id="pPickBox" hidden>${item('Your plan', 'Wick couldn\'t tell from this account\'s name.', `<select id="pPick"><option value="">Pick your plan…</option>${presetOptions().replace('<option value="auto">Auto-detect from your account</option><option value="">Custom</option>', '')}</select>`)}</div>
         <div class="sub" id="pPlan"></div>`)}
       <div hidden>
@@ -7335,6 +7339,12 @@
     bindSel('#pType', 'prop', 'ddType'); bindChk('#pStop', 'prop', 'stopAtStart'); bindNum('#pDaily', 'prop', 'daily');
     bindChk('#pPnl', 'prop', 'pnlOnly');
     bindNum('#pTarget', 'prop', 'target'); bindNum('#pMax', 'prop', 'maxQty'); bindNum('#pLock', 'prop', 'lockNear'); bindChk('#pEnforce', 'prop', 'enforce'); bindNum('#pOff', 'prop', 'stopOffset');
+    $('#pMll').onchange = e => {
+      if (rulesFrozen() && e.target.value !== '1') { e.target.value = S.prop.mllLow ? '1' : ''; flashBanner(); return; }   // a lock can't be loosened
+      S.prop.mllLow = e.target.value === '1';
+      const av = acctValues(); if (av && av.account && !av.paper) propUse(S.prop, propDetect(av, S.prop, false));
+      propEditSync(); save('prop'); riskTick(); renderRiskInputs(); renderRiskPages();
+    };
     $('#pPick').onchange = e => {
       if (!e.target.value) return;
       if (rulesFrozen()) { e.target.value = S.prop.preset || ''; flashBanner(); return; }
@@ -7420,6 +7430,9 @@
       let det = null; try { const av = p.curAcct ? acctValues() : null; if (av && av.account && !av.paper) det = propDetect(av, p, false); } catch (e) {}
       const unknown = !!id && !(det ? det.pr : pr);
       $('#pPickBox').hidden = !unknown;
+      const bp = PROP_PRESETS[p.preset], hasOpt = bp && /^mffubuilder/.test(bp.plan) && +bp.start === 50000;
+      $('#pMllBox').hidden = !hasOpt;
+      if (hasOpt && $('#pMll').getRootNode().activeElement !== $('#pMll')) $('#pMll').value = p.mllLow ? '1' : '';
       if (unknown && $('#pPick').getRootNode().activeElement !== $('#pPick')) $('#pPick').value = PROP_PRESETS[p.preset] ? p.preset : '';
       const stopAt = +p.start + (+p.stopOffset || 0);
       const rows = [
