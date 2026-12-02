@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.14
+// @version      3.34.15
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.14';
+  const VERSION = '3.34.15';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -4856,7 +4856,11 @@
     if (p.accts[id]) for (const k of PROP_RULE_KEYS) p.accts[id][k] = p[k];   // edits in Prop settings stay with this account
     if (changed) {
       save('prop');
-      if (note) { propNotice = { until: Date.now() + 120000, text: note }; bridgeSend({ t: 'notify', key: 'prop-acct-' + id, title: 'Wick: prop account', body: note }); }
+      if (note) {
+        const pr2 = PROP_PRESETS[p.preset];
+        propNotice = { until: Date.now() + 45000, text: `Prop: ${pr2 ? pr2.name : id}${p.pnlOnly ? ` · balance = $${(+p.start).toLocaleString()} + P&L` : ''}` };
+        bridgeSend({ t: 'notify', key: 'prop-acct-' + id, title: 'Wick: prop account', body: note });
+      }
       setTimeout(propVoidWrongLock, 0);
     }
   }
@@ -4872,8 +4876,9 @@
     if (atMax || dailyHit) return;
     const st = riskLoad(); st.unlocked = true; st.unlockedAt = Date.now(); st.autoVoid = true; riskSave(st);
     bc && bc.postMessage({ type: 'risk' }); applyLock(); lockFileWrite();
-    const before = propNotice && propNotice.until > Date.now() ? propNotice.text + ' ' : '';
-    propNotice = { until: Date.now() + 120000, text: before + `Lock lifted: it came from the wrong account rules (${L.lockReason}). With this account's rules you're inside your limits.` };
+    const before = propNotice && propNotice.until > Date.now() ? propNotice.text + ' · ' : '';
+    propNotice = { until: Date.now() + 45000, text: before + 'lock lifted (it came from the wrong rules)' };
+    bridgeSend({ t: 'notify', key: 'prop-unlock-' + Date.now(), title: 'Wick: lock lifted', body: `"${L.lockReason}" came from the wrong account rules. With this account's rules you're inside your limits.` });
   }
   function propState(av) {
     const p = S.prop;
@@ -5180,7 +5185,7 @@
     box.innerHTML = '';
     for (const b of banners) {
       const d = document.createElement('div');
-      d.className = 'bn ' + b.kind;
+      d.className = 'bn ' + (b.kind === 'info' ? 'bn-info' : b.kind);   // (not "info": that's the round help icon's class)
       d.textContent = hideMoney(b.text);
       if (b.kind === 'lock' && lockedNow()) {
         const u = document.createElement('button');

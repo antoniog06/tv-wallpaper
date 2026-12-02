@@ -1,7 +1,3 @@
-Wick 1.8.14 — prop tracker knows which account you're on.
+Wick 1.8.15 — fix: info notes on the chart were squeezed into a narrow unreadable column.
 
-- Each account keeps its own rules. When you pass and get a funded account (a new account in TradingView), Wick recognises it and switches to its rules. MyFundedFutures names tell it everything: MFFUEV… = evaluation, MFFUSF… = sim funded, BLDR = Builder, PRO, RPD = Rapid.
-- Balances that show only profit / loss (MFFU Builder and Flex sim funded start at $0.00) are counted as starting balance + profit / loss, so $0.00 no longer reads as "max loss limit reached".
-- A lock that came from the wrong rules lifts by itself once the right rules are in. A real limit later the same day still locks.
-- New presets: MFFU Builder 25K / 50K, and a funded version of every evaluation preset (no profit target; LucidPro funded keeps 40% consistency).
-- Prop settings show the account you're on and a "Balance shows only profit / loss" switch.
+They borrowed the style of Wick's small round help icons. They're normal dark banners again. The prop-account note is now one short line (gone after 45 s); the full details go to a Windows notification.
