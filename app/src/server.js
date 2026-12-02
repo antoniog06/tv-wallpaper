@@ -104,6 +104,7 @@ function startServer({ store, script, homeHtml, hooks, log }) {
         else if (store.settings.data) send(ws, { t: 'settings', data: store.settings.data, at: store.settings.at });
         if (m.risk && store.mergeRisk(m.risk)) others(ws, { t: 'risk', data: store.risk });
         if (store.risk) send(ws, { t: 'risk', data: store.risk });
+        if (ws.kind === 'home') { let best = null; for (const c of clients) if (c.prop && (!best || c.propAt > best.propAt)) best = c; if (best) send(ws, { t: 'prop', data: best.prop }); }
         log(`linked: ${ws.kind} ${ws.ver} ${ws.page.slice(0, 80)}`);
         status();
         break;
@@ -166,6 +167,10 @@ function startServer({ store, script, homeHtml, hooks, log }) {
         break;
       case 'fixCandles':
         if (ws.kind === 'home') for (const c of clients) if (c.kind === 'desktop' || c.kind === 'browser') send(c, { t: 'fixCandles' });
+        break;
+      case 'prop':     // a TradingView window's prop account and numbers, for the Wick app window (which has no account)
+        ws.prop = m.data; ws.propAt = Date.now();
+        for (const c of clients) if (c.kind === 'home') send(c, { t: 'prop', data: m.data });
         break;
       case 'notify':   // a Wick drawing alert went off in a TradingView window
         if (hooks.notify) hooks.notify(m);

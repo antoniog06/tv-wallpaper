@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.19
+// @version      3.34.20
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.19';
+  const VERSION = '3.34.20';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -4916,6 +4916,23 @@
     const p = S.prop, pa = !p.curAcct && p.lastAcct && p.accts && p.accts[p.lastAcct];
     if (pa) for (const k of PROP_RULE_KEYS) if (k in pa) p[k] = pa[k];
   }
+  // TradingView windows tell the Wick app window (no trading account of its own) which account is connected, its rules and
+  // its live numbers; the app window shows those instead of the last account it remembers
+  let remoteProp = null, propSentSig = '', propSentAt = 0;
+  function propBroadcast() {
+    if (WICK_HOME || !S.prop.on || !bridge.up) return;
+    const av = acctValues(); if (!av || av.paper || !av.account) return;
+    const ps = propState(av), rules = {}; for (const k of PROP_RULE_KEYS) rules[k] = S.prop[k];
+    const data = { acct: av.account, rules, ps, at: Date.now() }, sig = JSON.stringify({ ...data, at: 0 });
+    if (sig === propSentSig && Date.now() - propSentAt < 5000) return;
+    propSentSig = sig; propSentAt = Date.now(); bridgeSend({ t: 'prop', data });
+  }
+  const remotePropFresh = () => WICK_HOME && remoteProp && Date.now() - remoteProp.got < 20000 ? remoteProp.data : null;
+  function propLiveState() {
+    const rp = remotePropFresh();
+    if (rp) { const p = S.prop; for (const k of PROP_RULE_KEYS) if (k in rp.rules) p[k] = rp.rules[k]; p.lastAcct = rp.acct; return rp.ps; }
+    return propState(acctValues());
+  }
   function propState(av) {
     const p = S.prop;
     // TradingView Paper Trading isn't your prop account: nothing is tracked or enforced there
@@ -4940,6 +4957,9 @@
       ps.lastDay = today; ps.dayStart = bal;
     }
     if (ps.dayStart === null && bal !== null) ps.dayStart = bal;
+    // started tracking partway through the day: trades Wick recorded earlier today still count. Only ever adds loss
+    // (so a daily loss limit can't be missed), never hides one.
+    if (bal !== null && day.day === today && day.trades > 0 && isFinite(day.closedPnl)) ps.dayStart = Math.max(ps.dayStart, bal - day.closedPnl);
     if (eq !== null) ps.peak = Math.max(ps.peak, eq);
     if (bal !== null) ps.lastBal = bal;
     // closed profit per trading day, for the consistency rule (keeps the last 180 days)
@@ -5140,6 +5160,7 @@
         if (flat) setLock(why); else if (!pendingLock) pendingLock = why;
       }
     }
+    try { propBroadcast(); } catch (e) {}
     eodCheck();
     if (eodNotice && eodNotice.until > Date.now()) out.push({ kind: 'info', act: 'share', text: eodNotice.text });
     if (propNotice && propNotice.until > Date.now()) out.push({ kind: 'info', text: propNotice.text });
@@ -7424,6 +7445,7 @@
     }
     // what Wick detected and the rules it uses (read only)
     function renderPropRules() {
+      const live = remotePropFresh(); if (live) propLiveState();
       const p = S.prop, box = $('#pRules'); if (!box) return;
       const pr = PROP_PRESETS[p.preset], id = p.curAcct || p.lastAcct;
       const usd = v => '$' + Math.round(+v || 0).toLocaleString();
@@ -7436,7 +7458,7 @@
       if (unknown && $('#pPick').getRootNode().activeElement !== $('#pPick')) $('#pPick').value = PROP_PRESETS[p.preset] ? p.preset : '';
       const stopAt = +p.start + (+p.stopOffset || 0);
       const rows = [
-        ['Account', id ? `${id}${p.curAcct ? '' : ' (last connected)'}` : 'Connect your account in TradingView\'s trading panel'],
+        ['Account', id ? `${id}${p.curAcct || live ? '' : ' (last connected)'}` : 'Connect your account in TradingView\'s trading panel'],
         ['Detected', pr ? pr.name : id ? 'Not recognised: pick your plan below' : '–'],
         ['Balance', p.pnlOnly ? `${usd(p.start)} + the profit / loss TradingView shows` : `${usd(p.start)} starting balance`],
         ['Max loss limit', +p.dd ? `${usd(p.dd)}, ${p.ddType === 'static' ? 'static' : p.ddType === 'intraday' ? 'trailing intraday' : 'trailing end of day'}${p.ddType !== 'static' && p.stopAtStart ? `, stops at ${usd(stopAt)}` : ''}` : 'None'],
@@ -7463,9 +7485,8 @@
       if (!box) return;
       const p = S.prop;
       if (!(+p.consistency > 0) || !(+p.target > 0)) { box.innerHTML = ''; return; }   // (only evaluations with a consistency rule get a day-by-day plan)
-      const av = p.on ? acctValues() : null;
-      const ps = av ? propState(av) : null;
-      const cp = consPlan(ps);
+      const ps = p.on ? propLiveState() : null;
+      const cp = consPlan(ps && ps.eq !== null ? ps : null);
       if (!cp) { box.innerHTML = '<span class="hint">Consistency must be between 1% and 99%.</span>'; return; }
       const hide = S.extras.streamer;
       const usd = v => hide ? '•••••' : '$' + Math.round(v).toLocaleString();
@@ -7512,7 +7533,7 @@
       const pl = $('#pLive');
       if (!S.prop.on) pl.innerHTML = '<span class="hint">Switch on <b>Track a prop account</b> to see your numbers here.</span>';
       else {
-        const ps = propState(acctValues());
+        const ps = propLiveState();
         if (ps.paper) pl.innerHTML = '<span class="hint">Paused: TradingView is on <b>Paper Trading</b>. Switch the Trade panel to your prop account (for example Tradovate) to track it. Nothing here counts paper trades.</span>';
         else if (ps.eq === null) pl.innerHTML = '<span class="hint">Connect your prop account in TradingView (Trade panel) to track it.</span>';
         else {
@@ -8393,6 +8414,7 @@
   async function onBridge(m) {
     if (m.t === 'settings') applyRemoteSettings(m.data, m.at);
     else if (m.t === 'risk') mergeLock(m.data);
+    else if (m.t === 'prop') { remoteProp = { data: m.data, got: Date.now() }; }
     else if (m.t === 'trades') {
       let n = 0;
       for (const r of m.recs || []) {

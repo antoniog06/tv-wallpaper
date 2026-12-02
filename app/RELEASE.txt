@@ -1,4 +1,4 @@
-Wick 1.8.19 — updates can't get stuck any more.
+Wick 1.8.20 — Prop tracker in the Wick app window.
 
-- If the updater's settings file gets damaged (e.g. an install cut off by a crash or power loss, which showed as "null byte is not allowed in input"), Wick repairs it and checks again by itself. It also no longer depends on that file for checking.
-- If an update check still fails, the Wick app page shows a "Download latest" button.
+- The Wick app window now shows the account connected in TradingView, live: its detected plan and rules, equity, room before the max loss limit and daily loss used. Before, it showed the last account it remembered.
+- Started tracking partway through the day? Trades Wick recorded earlier today count toward the daily loss limit.
