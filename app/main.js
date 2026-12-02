@@ -139,9 +139,25 @@ async function watchTradingView() {
 
 /* ---------- updates ---------- */
 let updater = null;
+// The updater's own settings file (installed next to Wick). An install that was cut off (crash, power loss) can leave it
+// filled with zeros, and then every update check fails ("null byte is not allowed in input"). Rewrite it when it's bad.
+const FEED = { provider: 'github', owner: 'antoniog06', repo: 'tv-wallpaper', releaseType: 'release' };
+const UPDATE_YML = 'owner: antoniog06\nrepo: tv-wallpaper\nprovider: github\nreleaseType: release\nupdaterCacheDirName: wick-updater\n';
+function repairUpdateConfig() {
+  try {
+    const f = path.join(process.resourcesPath, 'app-update.yml');
+    let txt = null; try { txt = fs.readFileSync(f, 'utf8'); } catch (e) {}
+    if (txt && !txt.includes('\0') && /provider:\s*github/.test(txt) && /repo:\s*tv-wallpaper/.test(txt)) return false;
+    fs.writeFileSync(f, UPDATE_YML); log('update: repaired app-update.yml');
+    return true;
+  } catch (e) { log('update: could not repair app-update.yml: ' + e.message); return false; }
+}
+let repairTried = false;
 function setupUpdater() {
   if (!app.isPackaged) return;
+  repairUpdateConfig();
   try { updater = require('electron-updater').autoUpdater; } catch (e) { log('updater unavailable: ' + e.message); return; }
+  try { updater.setFeedURL(FEED); } catch (e) { log('update: setFeedURL failed: ' + e.message); }   // doesn't depend on that file for the check
   updater.autoDownload = true; updater.autoInstallOnAppQuit = true;
   updater.logger = { info: m => log('update: ' + m), warn: m => log('update warn: ' + m), error: m => log('update error: ' + m), debug: () => {} };
   const set = (o) => { Object.assign(update, o); refreshTray(); server && server.status(true); };
@@ -155,7 +171,13 @@ function setupUpdater() {
     if (installing || again) return;
     if (Notification.isSupported()) { const n = new Notification({ title: `Wick ${i.version} is ready`, body: 'It installs when Wick restarts. Click to restart now.', icon }); n.on('click', installUpdate); n.show(); }
   });
-  updater.on('error', e => { if (update.state === 'ready' && !installing) return; set({ state: 'error', error: String(e && e.message || e).split('\n')[0] }); });
+  updater.on('error', e => {
+    const msg = String(e && e.message || e).split('\n')[0];
+    // a damaged settings file: fix it and try once more by itself
+    if (!repairTried && /null byte|YAML|app-update|unexpected end|end of the stream/i.test(msg)) { repairTried = true; repairUpdateConfig(); setTimeout(() => updater.checkForUpdates().catch(() => {}), 1500); return; }
+    if (update.state === 'ready' && !installing) return;
+    set({ state: 'error', error: msg });
+  });
 }
 function checkUpdate() { script.update(); if (updater) updater.checkForUpdates().catch(() => {}); else { update.state = 'none'; server && server.status(true); } }
 // Restart to update always installs the NEWEST release: if another one came out after the download, it's fetched first,

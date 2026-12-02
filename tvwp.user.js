@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.18
+// @version      3.34.19
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.18';
+  const VERSION = '3.34.19';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -6427,7 +6427,7 @@
       <div class="card pg homeonly">
         <div class="pg-h">Wick</div>
         ${item('Start with Windows', 'Starts in the tray, so the journal and lockout are ready.', '<input type="checkbox" id="aLogin">')}
-        <div class="item"><div class="txt"><b id="aUpd">Updates</b><small id="aUpdSub"></small></div><button class="btn" id="aUpdBtn">Check now</button></div>
+        <div class="item"><div class="txt"><b id="aUpd">Updates</b><small id="aUpdSub"></small></div><a class="btn" id="aUpdDl" hidden href="https://github.com/antoniog06/tv-wallpaper/releases/latest" target="_blank" rel="noopener">Download latest</a><button class="btn" id="aUpdBtn">Check now</button></div>
         <div class="item"><div class="txt"><b>Your data</b><small id="aData">Trades, videos and settings live on this PC.</small></div><button class="btn" id="aFolder">Open folder</button></div>
       </div>
       <div class="card pg notapp">
@@ -8080,6 +8080,7 @@
       $('#aUpd').textContent = `Wick app ${st.appVersion ? 'v' + st.appVersion : ''} · script v${VERSION}`;
       $('#aUpdSub').textContent = up.note ? up.note : up.state === 'ready' ? `Version ${up.version} is ready. Restarting installs the newest version, even if you missed a few.` : up.state === 'downloading' ? `Downloading version ${up.version || ''}… ${up.pct ? Math.round(up.pct) + '%' : ''}` : up.state === 'checking' ? 'Checking…' : up.state === 'error' ? 'Couldn\'t check for updates: ' + (up.error || '') : up.state === 'none' ? 'You have the latest version.' : 'Updates install by themselves.';
       $('#aUpdBtn').textContent = up.state === 'ready' ? 'Restart to update' : 'Check now';
+      $('#aUpdDl').hidden = up.state !== 'error';   // updating failed: the installer is one click away
       if (st.dataDir) $('#aData').textContent = 'Trades, videos and settings live on this PC: ' + st.dataDir;
     }
     let lastLay = '';
