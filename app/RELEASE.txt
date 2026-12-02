@@ -1,6 +1,6 @@
-Wick 1.8.16 — prop preset picks itself.
+Wick 1.8.17 — Prop tracker is auto-detect only.
 
-- Firm preset now has "Auto-detect from your account" (the default): Wick picks the preset from the account connected in TradingView, every time, and shows "Detected: …" under it.
-- Change a rule by hand (e.g. a $1,500 max loss) and it stays (the preset shows Custom). Pick Auto-detect again to go back.
-- An account Wick can't identify keeps the preset you pick.
-- The Wick app window shows the rules of the account last connected in TradingView.
+The Prop tracker page now has just the on/off switch, your live numbers and what Wick detected: the account, its plan and the rules it uses (balance, max loss limit and how it trails, daily loss limit, profit target, consistency, max contracts). Nothing to fill in.
+
+- If Wick can't tell an account's plan from its name, a single "Your plan" picker shows for that account.
+- Locking at the max loss / daily loss limit is always on (closing a trade always works).

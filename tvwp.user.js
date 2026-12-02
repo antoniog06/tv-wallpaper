@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.16
+// @version      3.34.17
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.16';
+  const VERSION = '3.34.17';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -4866,7 +4866,7 @@
       if (!note) note = pnlNow ? `Your account shows only profit / loss as its balance. Wick now counts it as $${(+p.start).toLocaleString()} + what's shown.` : '';
     }
     // Auto-detect (the default): the preset follows the account, also for accounts Wick already knew
-    if (p.presetAuto !== false && !changed && !rulesFrozen()) {
+    if (!changed && !rulesFrozen()) {
       const det = propDetect(av, p, false);
       if (propUse(p, det)) { changed = true; if (!note) note = `Prop preset for ${id}: ${det.pr.name} (detected). Pick another one in Prop settings if it's wrong.`; }
       else if (!det.pr && p.preset) { p.presetAuto = false; changed = true; }   // can't tell this account's plan: keep the preset you picked
@@ -4890,7 +4890,7 @@
     if (!L || !/^(Prop |Only \$.* prop max loss)/.test(L.lockReason || '')) return;
     const ps = propState(acctValues()), p = S.prop;
     if (ps.eq === null) return;
-    const atMax = +p.dd > 0 && ps.toFloor !== null && ps.toFloor <= Math.max(0, +p.lockNear || 0);
+    const atMax = +p.dd > 0 && ps.toFloor !== null && ps.toFloor <= 0;
     const dailyHit = ps.daily > 0 && ps.dailyUsed >= ps.daily;
     if (atMax || dailyHit) return;
     const st = riskLoad(); st.unlocked = true; st.unlockedAt = Date.now(); st.autoVoid = true; riskSave(st);
@@ -5109,10 +5109,10 @@
     }
     // prop account: reaching the firm's max loss limit or daily loss limit locks you until 6 PM ET,
     // even with the Limits lockout off. In a trade you can still close it; the lock starts once you're flat.
-    if (S.prop.on && S.prop.enforce !== false) {
+    if (S.prop.on) {
       const ps0 = propState(acctValues()), p = S.prop;
       if (ps0.eq !== null) {
-        const buf = Math.max(0, +p.lockNear || 0);
+        const buf = 0;
         const atMax = +p.dd > 0 && ps0.toFloor !== null && ps0.toFloor <= buf;
         const dailyHit = ps0.daily > 0 && ps0.dailyUsed >= ps0.daily;
         // a balance far below the floor can't be real (the firm closes the account at the floor): the rules don't fit
@@ -5129,7 +5129,7 @@
       }
     }
     // consistency cap: optionally stop for the day once today's closed profit reaches the cap
-    if (S.prop.on && S.prop.consLock) {
+    if (false) {
       const cp = consPlan(propState(acctValues()));
       if (cp && cp.todayP > 0 && cp.todayP >= cp.cap && !lockedNow() && !unlockedToday()) {
         const why = `Consistency cap reached for today (${money(cp.todayP)} of ${money(cp.cap).replace(/^\+/, '')})`;
@@ -6042,6 +6042,8 @@
   .bn.bad { background: rgba(242,73,92,.95); border-color: #f2495c; }
   .bn.lock { background: rgba(20,22,30,.97); border-color: #f2495c; box-shadow: 0 0 0 2px rgba(242,73,92,.35), 0 6px 20px rgba(0,0,0,.4); }
   .bn.good { background: rgba(34,195,154,.95); border-color: #22c39a; color: #04140f; }
+  .rules { display: grid; gap: 8px; padding: 6px 10px; } .rules .rr { display: flex; justify-content: space-between; gap: 14px; font-size: 12.5px; }
+  .rules .rr span { color: var(--muted, #9aa0ae); } .rules .rr b { font-weight: 600; text-align: right; }
   .bn button { font: inherit; font-size: 11.5px; padding: 3px 9px; border-radius: 7px; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12); color: inherit; cursor: pointer; }
   .banners.flash .bn.lock { animation: shake .4s; }
   @keyframes shake { 25% { transform: translateX(-6px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-3px); } }
@@ -6332,33 +6334,20 @@
 
     <section data-tab="prop">
       <div class="card">
-        ${item('Track a prop account', 'Uses the account connected in TradingView.', '<input type="checkbox" id="pOn">')}
-        ${item('Firm preset', 'Fills in your account\'s rules.', `<select id="pPreset">${presetOptions()}</select>`, 'Evaluation rules for Lucid, Topstep, Take Profit Trader, MyFundedFutures, Tradeify and FundedNext: profit target, max loss limit and how it trails, daily loss limit, consistency and max contracts (in micros). Every field stays editable. Firms change rules often, so check your dashboard.')}
+        ${item('Track a prop account', 'Rules are detected from the account connected in TradingView.', '<input type="checkbox" id="pOn">', 'Wick reads which account you\'re on (e.g. MyFundedFutures: MFFUEV… = evaluation, MFFUSF… = sim funded, BLDR = Builder) and uses that firm\'s rules: max loss limit and how it trails, daily loss limit, profit target, consistency and max contracts. Hitting the max loss or daily loss limit locks new orders until 6 PM ET; closing a trade always works. Firms change rules often, so check your dashboard.')}
       </div>
       ${dep('#pOn', `
         <div class="card"><div class="sub" id="pLive"></div></div>
-        ${grp('Account', `
-          ${item('This account', 'Each account keeps its own rules.', '<span class="hint" id="pAcct">–</span>', 'An evaluation and the funded account you get after passing are different accounts in TradingView. When you switch to (or get) a new one, Wick recognises it (e.g. MyFundedFutures: MFFUEV… is an evaluation, MFFUSF… is sim funded) and picks its rules. Change anything here and it stays with this account.')}
-          ${item('Balance shows only profit / loss', 'Some funded accounts start at $0.', '<input type="checkbox" id="pPnl">', 'MyFundedFutures Builder and Flex sim funded accounts show your profit / loss as the balance (starting at $0). With this on, Wick counts your balance as the starting balance below plus what TradingView shows. Wick switches it on by itself when the balance is clearly profit / loss.')}
-          ${item('Starting balance ($)', '', '<input type="number" id="pStart" min="0" max="10000000" step="1000">')}
-          ${item('Max loss limit ($)', 'Your firm\'s max loss (drawdown).', '<input type="number" id="pDd" min="0" max="1000000" step="100">')}
-          ${item('Max loss type', 'Check your firm\'s rules.', '<select id="pType"><option value="eod">Trailing, end of day</option><option value="intraday">Trailing, intraday</option><option value="static">Static</option></select>', 'End of day trails your highest closing balance. Intraday trails your highest equity, including open P&amp;L. Static never moves.')}
-          ${item('Trailing stops at starting balance', 'Most firms do.', '<input type="checkbox" id="pStop">', 'Most firms stop trailing once the limit reaches your starting balance.')}
-          ${dep('#pStop', item('Stops at start plus ($)', 'Lucid uses +$100. Usually 0.', '<input type="number" id="pOff" min="0" max="100000" step="50">', 'Where the max loss limit stops trailing, above your starting balance. Lucid: start + $100, so $50,100 on a 50K.'))}
-          ${item('Daily loss limit ($)', 'Your firm\'s. 0 = none.', '<input type="number" id="pDaily" min="0" max="1000000" step="50">')}
-          ${item('Max contracts', '0 = no limit.', '<input type="number" id="pMax" min="0" max="1000" step="1">')}`)}
-        ${grp('Locks', `
-          ${item('Lock trading at these limits', 'Max loss or daily loss locks until 6 PM ET.', '<input type="checkbox" id="pEnforce">', 'Hitting the max loss or daily loss limit locks new orders until 6 PM ET, even with the Limits lockout off. You can always close a trade you\'re in.')}
-          ${dep('#pEnforce', item('Stop early, with this much left ($)', '0 = lock right at the limit.', '<input type="number" id="pLock" min="0" max="1000000" step="50">', 'Locks before the max loss limit. 200 = lock when $200 is left.'))}`)}`)}
-      ${grp('Target &amp; consistency', `
-        ${item('Profit target ($)', '', '<input type="number" id="pTarget" min="0" max="10000000" step="100">')}
-        ${item('Consistency rule (%)', 'Best day ≤ this % of profit. 0 = off.', '<input type="number" id="pCons" min="0" max="99" step="5">', 'Your best day can be at most this % of your total profit. Common: 30% to 50%. Check how your firm counts it.')}
-        ${dep('#pCons', `
-          ${item('Days to plan for', '0 = suggest.', '<input type="number" id="pDays" min="0" max="60" step="1">', 'How many more trading days you want to take to reach the target. 0 suggests a comfortable number.')}
-          ${item('Best day before Wick tracked ($)', 'Only if you started earlier.', '<input type="number" id="pBest" min="0" max="1000000" step="50">', 'If you started this account before Wick was tracking it, enter your best day so far.')}
-          ${item('Stop for the day at the cap', 'Locks once today reaches the cap.', '<input type="checkbox" id="pConsLock">', 'Once today\'s closed profit reaches the consistency cap, new orders lock until 6 PM ET.')}`)}
+        <div class="card"><div class="rules" id="pRules"></div></div>
+        <div class="card" id="pPickBox" hidden>${item('Your plan', 'Wick couldn\'t tell from this account\'s name.', `<select id="pPick"><option value="">Pick your plan…</option>${presetOptions().replace('<option value="auto">Auto-detect from your account</option><option value="">Custom</option>', '')}</select>`)}</div>
         <div class="sub" id="pPlan"></div>`)}
-      ${dep('#pOn', '<div class="row"><button class="btn slim" id="pReset">Reset high-water mark to current equity</button></div>')}
+      <div hidden>
+        <select id="pPreset">${presetOptions()}</select><span id="pAcct"></span><input type="checkbox" id="pPnl">
+        <input type="number" id="pStart"><input type="number" id="pDd"><select id="pType"><option value="eod"></option><option value="intraday"></option><option value="static"></option></select>
+        <input type="checkbox" id="pStop"><input type="number" id="pOff"><input type="number" id="pDaily"><input type="number" id="pMax">
+        <input type="checkbox" id="pEnforce"><input type="number" id="pLock"><input type="number" id="pTarget"><input type="number" id="pCons">
+        <input type="number" id="pDays"><input type="number" id="pBest"><input type="checkbox" id="pConsLock"><button id="pReset"></button>
+      </div>
     </section>
 
     <section data-tab="news">
@@ -7346,6 +7335,11 @@
     bindSel('#pType', 'prop', 'ddType'); bindChk('#pStop', 'prop', 'stopAtStart'); bindNum('#pDaily', 'prop', 'daily');
     bindChk('#pPnl', 'prop', 'pnlOnly');
     bindNum('#pTarget', 'prop', 'target'); bindNum('#pMax', 'prop', 'maxQty'); bindNum('#pLock', 'prop', 'lockNear'); bindChk('#pEnforce', 'prop', 'enforce'); bindNum('#pOff', 'prop', 'stopOffset');
+    $('#pPick').onchange = e => {
+      if (!e.target.value) return;
+      if (rulesFrozen()) { e.target.value = S.prop.preset || ''; flashBanner(); return; }
+      S.prop.presetAuto = false; applyPreset(e.target.value); propEditSync(); save('prop'); riskTick(); renderRiskInputs(); renderRiskPages();
+    };
     $('#pPreset').onchange = e => {
       if (rulesFrozen()) { e.target.value = S.prop.presetAuto !== false ? 'auto' : S.prop.preset || ''; flashBanner(); return; }
       if (e.target.value === 'auto') { S.prop.presetAuto = true; const av = acctValues(); if (av && !av.paper && av.account) { const det = propDetect(av, S.prop, false); propUse(S.prop, det); } }
@@ -7410,12 +7404,36 @@
       $('#zStop').closest('.item').querySelector('.txt b').textContent = classic ? 'Stop distance' : 'My stop';
       $('#pOn').checked = !!p.on; $('#pStart').value = p.start; $('#pDd').value = p.dd; $('#pType').value = p.ddType; $('#pStop').checked = !!p.stopAtStart;
       $('#pPnl').checked = !!p.pnlOnly;
+      renderPropRules();
       { const pr = PROP_PRESETS[p.preset], id = p.curAcct || p.lastAcct; $('#pAcct').textContent = id ? `${id}${pr ? ' · ' + pr.name : ''}${p.curAcct ? '' : ' (last connected)'}` : 'Not connected'; }
       $('#pDaily').value = p.daily; $('#pTarget').value = p.target; $('#pMax').value = p.maxQty; $('#pLock').value = p.lockNear; $('#pEnforce').checked = p.enforce !== false; $('#pOff').value = p.stopOffset || 0;
       presetSync();
       $('#pCons').value = p.consistency || 0; $('#pDays').value = p.planDays || 0; $('#pBest').value = p.bestDay || 0; $('#pConsLock').checked = !!p.consLock;
       $('#nOn').checked = !!n.on; $('#nMins').value = String(n.mins); $('#nMed').checked = !!n.medium; $('#nSound').checked = !!n.sound;
       $('#nLock').checked = !!r.newsLock; $('#nAround').value = String(n.around);
+    }
+    // what Wick detected and the rules it uses (read only)
+    function renderPropRules() {
+      const p = S.prop, box = $('#pRules'); if (!box) return;
+      const pr = PROP_PRESETS[p.preset], id = p.curAcct || p.lastAcct;
+      const usd = v => '$' + Math.round(+v || 0).toLocaleString();
+      let det = null; try { const av = p.curAcct ? acctValues() : null; if (av && av.account && !av.paper) det = propDetect(av, p, false); } catch (e) {}
+      const unknown = !!id && !(det ? det.pr : pr);
+      $('#pPickBox').hidden = !unknown;
+      if (unknown && $('#pPick').getRootNode().activeElement !== $('#pPick')) $('#pPick').value = PROP_PRESETS[p.preset] ? p.preset : '';
+      const stopAt = +p.start + (+p.stopOffset || 0);
+      const rows = [
+        ['Account', id ? `${id}${p.curAcct ? '' : ' (last connected)'}` : 'Connect your account in TradingView\'s trading panel'],
+        ['Detected', pr ? pr.name : id ? 'Not recognised: pick your plan below' : '–'],
+        ['Balance', p.pnlOnly ? `${usd(p.start)} + the profit / loss TradingView shows` : `${usd(p.start)} starting balance`],
+        ['Max loss limit', +p.dd ? `${usd(p.dd)}, ${p.ddType === 'static' ? 'static' : p.ddType === 'intraday' ? 'trailing intraday' : 'trailing end of day'}${p.ddType !== 'static' && p.stopAtStart ? `, stops at ${usd(stopAt)}` : ''}` : 'None'],
+        ['Daily loss limit', +p.daily ? `${usd(p.daily)} (locks until 6 PM ET)` : 'None'],
+        ['Profit target', +p.target ? usd(p.target) : 'None'],
+        ['Consistency', +p.consistency ? `${p.consistency}% (best day of total profit)` : 'None'],
+        ['Max contracts', +p.maxQty ? `${p.maxQty} micros (${p.maxQty / 10} minis)` : 'No limit']
+      ];
+      const esc2 = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      box.innerHTML = rows.map(([k, v]) => `<div class="rr"><span>${k}</span><b>${esc2(hideMoney(v))}</b></div>`).join('');
     }
     // the preset shows only while the fields still match it
     function presetSync() {
@@ -7431,8 +7449,7 @@
       const box = $('#pPlan');
       if (!box) return;
       const p = S.prop;
-      if (!(+p.consistency > 0)) { box.innerHTML = '<span class="hint">Set your firm\'s consistency rule above to get a day-by-day plan to your profit target.</span>'; return; }
-      if (!(+p.target > 0)) { box.innerHTML = '<span class="hint">Set a profit target above to plan your days.</span>'; return; }
+      if (!(+p.consistency > 0) || !(+p.target > 0)) { box.innerHTML = ''; return; }   // (only evaluations with a consistency rule get a day-by-day plan)
       const av = p.on ? acctValues() : null;
       const ps = av ? propState(av) : null;
       const cp = consPlan(ps);
@@ -7467,6 +7484,7 @@
       return `<div class="meter"><div class="lab"><span>${label}</span><b>${value}</b></div><div class="bar"><i class="${cls || ''}" style="width:${pct}%"></i></div></div>`;
     }
     function renderRiskPages() {
+      try { renderPropRules(); } catch (e) {}
       const r = S.risk, hide = S.extras.streamer, m = v => hide ? '•••••' : money(v);
       // limits
       const L = lockedNow();
