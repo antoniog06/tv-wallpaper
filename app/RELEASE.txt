@@ -1,6 +1,3 @@
-Wick 1.8.22 — lighter on TradingView.
+Wick 1.8.23 — fix: prop daily loss showed a loss that didn't happen.
 
-- Drawings: the timeframe and symbol are read a few times a second instead of many times per frame.
-- Ad blocker: only new parts of the page are checked right away; the whole page every 3 s (it was up to 4 times a second).
-- The account-name lookup stops asking TradingView every 3 s once it has given up.
-- New: Settings → Performance shows how much time Wick uses (ms per second) and how often TradingView's page froze in the last minute, so a slow chart can be traced to Wick or to TradingView.
+1.8.20 also counted trades from Wick's journal toward the prop daily loss; those can belong to another account or session, so a breakeven day showed as down $800. Today's start is now only the account's own balance when Wick first sees it each day, and today's wrong figure is corrected by itself.

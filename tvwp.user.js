@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.22
+// @version      3.34.23
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.22';
+  const VERSION = '3.34.23';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -5000,7 +5000,7 @@
     if (av && av.paper) return { paper: true, days: {}, today: tradingDay(Date.now()), eq: null, bal: null, floor: null, toFloor: null, ddLeftPct: null, profit: null, todayProfit: null, target: +p.target || 0, dailyUsed: 0, daily: +p.daily || 0, qty: 0, maxQty: +p.maxQty || 0 };
     const st = riskLoad();
     const acct = (av && av.account) || 'default';
-    const ps = (st.prop && st.prop[acct]) || { peak: +p.start, eodPeak: +p.start, lastDay: tradingDay(Date.now()), dayStart: null, pnlMode: !!p.pnlOnly };
+    const ps = (st.prop && st.prop[acct]) || { peak: +p.start, eodPeak: +p.start, lastDay: tradingDay(Date.now()), dayStart: null, pnlMode: !!p.pnlOnly, dsv: 2 };
     // numbers saved before the balance was known to be profit / loss only (or the other way round): convert them once
     if (!!ps.pnlMode !== !!p.pnlOnly && +p.start > 0) {
       const d = p.pnlOnly ? +p.start : -(+p.start);
@@ -5015,12 +5015,13 @@
     const today = tradingDay(Date.now());
     if (ps.lastDay !== today) {          // new trading day: end-of-day high-water mark uses yesterday's close
       if (isFinite(ps.lastBal)) ps.eodPeak = Math.max(ps.eodPeak, ps.lastBal);
-      ps.lastDay = today; ps.dayStart = bal;
+      ps.lastDay = today; ps.dayStart = bal; ps.dsv = 2;
     }
     if (ps.dayStart === null && bal !== null) ps.dayStart = bal;
-    // started tracking partway through the day: trades Wick recorded earlier today still count. Only ever adds loss
-    // (so a daily loss limit can't be missed), never hides one.
-    if (bal !== null && day.day === today && day.trades > 0 && isFinite(day.closedPnl)) ps.dayStart = Math.max(ps.dayStart, bal - day.closedPnl);
+    // Today's start is the account's own balance when Wick first saw it today: the account is the truth. (1.8.20-1.8.22
+    // also counted Wick's journal, whose trades can belong to another account or session, and could show a loss that
+    // didn't happen; a day started under that is re-based once on the account's balance.)
+    if (ps.dsv !== 2) { if (bal !== null) ps.dayStart = bal; ps.dsv = 2; }
     if (eq !== null) ps.peak = Math.max(ps.peak, eq);
     if (bal !== null) ps.lastBal = bal;
     // closed profit per trading day, for the consistency rule (keeps the last 180 days)
