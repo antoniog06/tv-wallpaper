@@ -1,3 +1,6 @@
-Wick 1.8.21 — prop detection reads the account name.
+Wick 1.8.22 — lighter on TradingView.
 
-TradingView gives Wick an account id (e.g. D74973251) that says nothing about the firm or plan; the name you see in the trading panel (e.g. MFFUSFBLDR511310007) does. Wick now reads the name from TradingView's account list (or its account selector) and detects from it, so an MFFU Builder sim funded account no longer shows as Lucid Flex. The Prop tracker shows the account by its name.
+- Drawings: the timeframe and symbol are read a few times a second instead of many times per frame.
+- Ad blocker: only new parts of the page are checked right away; the whole page every 3 s (it was up to 4 times a second).
+- The account-name lookup stops asking TradingView every 3 s once it has given up.
+- New: Settings → Performance shows how much time Wick uses (ms per second) and how often TradingView's page froze in the last minute, so a slow chart can be traced to Wick or to TradingView.

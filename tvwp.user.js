@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.21
+// @version      3.34.22
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.21';
+  const VERSION = '3.34.22';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -401,7 +401,24 @@
   const PROMO_TEXT = /(black friday|cyber monday|upgrade your plan|in tradingview desktop|special offer|limited[- ]time (offer|deal)|current plan|recommended plan|\d{1,2}% off)/i;
   const PROMO_HREF = /tradingview\.com\/(pricing|gopro|black-friday|cyber-monday|offers?|promo)|^\/(pricing|gopro|black-friday|cyber-monday|offers?|promo)\b/i;
   const PROMO_LABEL = /^(black friday|cyber monday|upgrade|go pro|get pro|special offer|offers?|deals?|\d{1,2}% off|-\d{1,2}%)$/i;
-  let promoMo = null, promoQueued = false, promoHidden = 0;
+  /* How much time Wick itself takes (ms per second) and how often TradingView's page freezes (tasks over 50 ms).
+     Shown under Settings → Performance, so a slow chart can be told apart: Wick, or TradingView itself. */
+  const PERF = { win: [], long: [], since: Date.now() };
+  function perfRun(fn) {
+    const t0 = performance.now();
+    try { return fn(); } finally {
+      const dt = performance.now() - t0, now = Date.now(), w = PERF.win;
+      if (!w.length || now - w[w.length - 1].t >= 1000) { w.push({ t: now, ms: 0 }); if (w.length > 70) w.shift(); }
+      w[w.length - 1].ms += dt;
+    }
+  }
+  try { new PerformanceObserver(l => { for (const e of l.getEntries()) { PERF.long.push({ t: Date.now(), ms: e.duration }); if (PERF.long.length > 500) PERF.long.shift(); } }).observe({ type: 'longtask', buffered: false }); } catch (e) {}
+  function perfStats() {
+    const now = Date.now(), w = PERF.win.filter(x => now - x.t < 60000), L = PERF.long.filter(x => now - x.t < 60000);
+    const secs = Math.max(1, Math.min(60, (now - PERF.since) / 1000));
+    return { wickMsPerSec: w.reduce((a, x) => a + x.ms, 0) / secs, freezes: L.length, freezeMs: L.reduce((a, x) => a + x.ms, 0), longest: L.reduce((a, x) => Math.max(a, x.ms), 0) };
+  }
+  let promoMo = null, promoQueued = false, promoHidden = 0, promoAdded = [];
   const txtOf = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
   const shown = el => { if (!el.getClientRects().length) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden'; };
   function isPromo(box) {
@@ -434,7 +451,12 @@
     for (const b of boxes) if (b && !b.dataset.tvwpPromo && b.id !== 'tvwp-host' && shown(b) && isPromo(b)) closePromo(b);
     // pop-ups TradingView puts elsewhere (hover pop-ups like "Analyze markets in TradingView Desktop … Explore Cyber Monday
     // offers"): start from the offer button and close the floating box around it
-    for (const el of document.querySelectorAll('button, a, [role="button"]')) {
+    // offer buttons: in what TradingView just added (right away), and the whole page every 3 s
+    const added = promoAdded; promoAdded = [];
+    const full = !promoScan.btnAt || performance.now() - promoScan.btnAt > 3000;
+    if (full) promoScan.btnAt = performance.now();
+    const cand = full ? document.querySelectorAll('button, a, [role="button"]') : added.flatMap(n => n.isConnected ? [...(n.matches('button, a, [role="button"]') ? [n] : []), ...n.querySelectorAll('button, a, [role="button"]')] : []);
+    for (const el of cand) {
       if (el.dataset.tvwpPromo || el.closest('#tvwp-host, #tvwp-draw-ui, [data-tvwp-promo]')) continue;
       const t = txtOf(el); if (!t || t.length > 60 || !PROMO_CTA.test(t) || !shown(el)) continue;
       // the nearest floating pop-up around the button that reads as an offer. Never a piece of TradingView's own layout:
@@ -473,7 +495,10 @@
       return;
     }
     if (promoMo || !document.body) { if (!document.body) document.addEventListener('DOMContentLoaded', promoWatch, { once: true }); return; }
-    promoMo = new MutationObserver(() => { if (!promoQueued) { promoQueued = true; setTimeout(promoScan, 250); } });
+    promoMo = new MutationObserver(ms => {
+      for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && promoAdded.length < 400) promoAdded.push(n);
+      if (!promoQueued) { promoQueued = true; setTimeout(() => perfRun(promoScan), 250); }
+    });
     promoMo.observe(document.body, { childList: true, subtree: true });
     promoScan();
   }
@@ -2216,6 +2241,7 @@
   drLoad();
   DR.shadow = drClone(DR.items) || {};
   window.__tvwpDraw = DR; window.__tvwpBridge = bridge;   // read by the automated tests
+  DR.saveFn = drSave;
   const drOn = () => S.draw.on && !S.extras.allOff;
   const drSym = () => String(chartSymbol() || '').split(':').pop();
   const drVisible = () => { const sym = drSym(); return Object.values(DR.items).filter(d => d.sym === sym); };
@@ -2461,8 +2487,10 @@
   }
   // Per-timeframe visibility, like TradingView's Visibility tab
   const VIS_GROUPS = [['sec', 'Seconds', 1, 59], ['min', 'Minutes', 1, 59], ['h', 'Hours', 1, 24], ['d', 'Days', 1, 366], ['w', 'Weeks', 1, 52], ['mo', 'Months', 1, 12]];
+  let resCache = { at: 0, r: '' };
   function drRes() {
-    let r = ''; try { r = String(window.TradingViewApi.activeChart().resolution() || ''); } catch (e) {}
+    let r = resCache.r;
+    if (performance.now() - resCache.at > 250) { r = ''; try { r = String(window.TradingViewApi.activeChart().resolution() || ''); } catch (e) {} resCache = { at: performance.now(), r }; }
     let m;
     if ((m = /^(\d+)S$/i.exec(r))) return ['sec', +m[1]];
     if ((m = /^(\d+)$/.exec(r))) { const n = +m[1]; return n % 60 === 0 ? ['h', n / 60] : ['min', n]; }
@@ -2863,7 +2891,8 @@
     DR.paintErrs.push(k); if (DR.paintErrs.length > 50) DR.paintErrs.shift();
     try { console.warn('[Wick] could not draw a ' + d.type + ':', e); } catch (x) {}
   }
-  function drFrame() {
+  function drFrame() { perfRun(drFrameBody); }
+  function drFrameBody() {
     DR.loop = false;
     if (!drOn() || (!drVisible().length && !DR.tool && !DR.draft)) { if (DR.canvas) { DR.canvas.remove(); DR.canvas = null; } (DR.paneCv || []).forEach(x => x.remove()); DR.paneCv = []; DR.sig = ''; drBarSync(); return; }
     DR.loop = true; requestAnimationFrame(drFrame);
@@ -3037,7 +3066,7 @@
     box.prepend(el);
     while (box.children.length > 5) box.lastElementChild.remove();
   }
-  setInterval(() => { try { drAlertTick(); } catch (e) {} }, 500);
+  setInterval(() => { try { perfRun(drAlertTick); } catch (e) {} }, 500);
   DR.alertTick = drAlertTick;   // read by the automated tests
 
   // "Create alert" dialog, like TradingView's (Condition, Trigger, Message, Sound)
@@ -4293,7 +4322,8 @@
   function acctName(b, id) {
     if (acctNames[id]) return acctNames[id];
     if (!acctNameFirst) acctNameFirst = Date.now();
-    if (Date.now() - acctNameAsk > 3000) {
+    const age = Date.now() - acctNameFirst;
+    if (Date.now() - acctNameAsk > (age < 20000 ? 3000 : age < 300000 ? 30000 : 300000)) {   // quick at first, then rarely
       acctNameAsk = Date.now();
       try {
         if (typeof b.accountsMetainfo === 'function') Promise.resolve(b.accountsMetainfo()).then(list => {
@@ -4463,7 +4493,12 @@
     return String(S.risk.symOnly || '').split(/[\s,;]+/).map(x => symRoot(x.replace(/[^A-Za-z0-9:!]/g, ''))).filter(Boolean);
   }
   function symAllowed(sym) { const l = symList(); return !l.length || !sym || l.includes(symRoot(sym)); }
-  function chartSymbol() { try { return window.TradingViewApi.activeChart().symbol() || ''; } catch (e) { return ''; } }
+  let symCache = { at: 0, s: '' };
+  function chartSymbol() {
+    if (performance.now() - symCache.at < 250) return symCache.s;
+    let v = ''; try { v = window.TradingViewApi.activeChart().symbol() || ''; } catch (e) {}
+    symCache = { at: performance.now(), s: v }; return v;
+  }
   function posList() { const fresh = posCache.ok && Date.now() - posCache.at < 6000; return fresh ? posCache.list : (brk.positions || []); }
   function chartSymBlocked() {
     const cs = chartSymbol();
@@ -5255,7 +5290,7 @@
     applyLock();
     if (buildUI.onRisk) buildUI.onRisk();
   }
-  setInterval(riskTick, 1000);
+  setInterval(() => perfRun(riskTick), 1000);
   setTimeout(fetchNews, 3000);
 
   let bannerSig = '';
@@ -6484,6 +6519,8 @@
     </section>
 
     <section data-tab="extras">
+      ${grp('Performance', `
+        ${item('This TradingView window', 'Last minute.', '<span class="hint" id="perfLine">–</span>', 'Wick: how much time Wick itself used, per second. TradingView freezes: moments the page was stuck for more than 50 ms (any cause). If the chart lags while Wick stays at a few ms/s, the slowdown is TradingView itself (e.g. a lot of 1-minute history loaded), not Wick.')}`)}
       ${grp('Chart buttons', `
         ${item('Buy button', '', '<div class="row"><span class="hint" id="gBuyLbl"></span><input type="color" id="gBuy"><button class="btn slim" id="gBuyReset">Reset</button></div>')}
         ${item('Sell button', '', '<div class="row"><span class="hint" id="gSellLbl"></span><input type="color" id="gSell"><button class="btn slim" id="gSellReset">Reset</button></div>')}`)}
@@ -7543,6 +7580,11 @@
       const pct = Math.max(0, Math.min(100, Math.round((frac || 0) * 100)));
       return `<div class="meter"><div class="lab"><span>${label}</span><b>${value}</b></div><div class="bar"><i class="${cls || ''}" style="width:${pct}%"></i></div></div>`;
     }
+    setInterval(() => {
+      const el = $('#perfLine'); if (!el || !el.getClientRects().length) return;
+      const st = perfStats();
+      el.textContent = `Wick ${st.wickMsPerSec.toFixed(1)} ms/s · TradingView freezes: ${st.freezes}${st.freezes ? ` (${(st.freezeMs / 1000).toFixed(1)} s total, longest ${Math.round(st.longest)} ms)` : ''}`;
+    }, 2000);
     function renderRiskPages() {
       try { renderPropRules(); } catch (e) {}
       const r = S.risk, hide = S.extras.streamer, m = v => hide ? '•••••' : money(v);
