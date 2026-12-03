@@ -1,3 +1,3 @@
-Wick 1.8.23 — fix: prop daily loss showed a loss that didn't happen.
+Wick 1.8.24 — fix: the chart could stop updating with no explanation.
 
-1.8.20 also counted trades from Wick's journal toward the prop daily loss; those can belong to another account or session, so a breakeven day showed as down $800. Today's start is now only the account's own balance when Wick first sees it each day, and today's wrong figure is corrected by itself.
+TradingView shows a pop-up when it stops your chart (account in use on another device, connection lost, paused). Those often include an upgrade link, and Hide ads was hiding them, so the price froze with no message. Wick never hides those now, and sends a Windows notification when one appears.

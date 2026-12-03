@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.23
+// @version      3.34.24
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.23';
+  const VERSION = '3.34.24';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -421,7 +421,21 @@
   let promoMo = null, promoQueued = false, promoHidden = 0, promoAdded = [];
   const txtOf = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
   const shown = el => { if (!el.getClientRects().length) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden'; };
+  // TradingView telling you the chart stopped (account in use on another device, connection lost, paused, sign in again)
+  // often carries an upgrade link too. Those are never hidden: hiding one left the price frozen with no explanation.
+  const NEEDS_SEEN = /disconnect|another device|other device|same time|session|reconnect|connection|connect again|inactiv|paused|are you still|still there|sign in again|log in again|logged out|signed out|refresh the page|data.*(stopp|unavailable)/i;
+  let seenNoteAt = 0;
+  function needsSeen(box) {
+    const t = txtOf(box).slice(0, 1500);
+    if (!NEEDS_SEEN.test(t)) return false;
+    if (Date.now() - seenNoteAt > 300000) {   // and say so outside the chart too (the window may be behind others)
+      seenNoteAt = Date.now();
+      try { bridgeSend({ t: 'notify', key: 'tv-session-' + seenNoteAt, title: 'TradingView stopped the chart', body: t.slice(0, 180) }); } catch (e) {}
+    }
+    return true;
+  }
   function isPromo(box) {
+    if (needsSeen(box)) return false;
     for (const a of box.querySelectorAll('a[href]')) if (PROMO_HREF.test(a.getAttribute('href') || '')) return true;
     let cta = false;
     for (const b of box.querySelectorAll('button, a, [role="button"]')) { const t = txtOf(b); if (t && t.length <= 60 && PROMO_CTA.test(t)) { cta = true; break; } }
