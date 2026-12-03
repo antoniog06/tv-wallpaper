@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.24
+// @version      3.34.25
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.24';
+  const VERSION = '3.34.25';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -441,14 +441,55 @@
     for (const b of box.querySelectorAll('button, a, [role="button"]')) { const t = txtOf(b); if (t && t.length <= 60 && PROMO_CTA.test(t)) { cta = true; break; } }
     return cta && PROMO_TEXT.test(txtOf(box).slice(0, 3000)) || cta && /upgrade|offer|deal|plan|trial|pro\b/i.test(txtOf(box).slice(0, 400));
   }
+  // Close an ad the way you would, so TradingView knows it's gone. (An ad TradingView still counts as open can keep the
+  // chart paused behind it: hiding it alone froze the price.)
+  function promoCloseBtn(box) {
+    let x = box.querySelector('[data-name="close"], [data-name*="close" i], [data-qa-id*="close" i], button[aria-label*="close" i], [role="button"][aria-label*="close" i], button[title*="close" i], [class*="closeButton"], [class*="close-"], [class*="close_"]');
+    if (!x) {   // an icon-only button in the top-right corner
+      const r = box.getBoundingClientRect();
+      for (const b of box.querySelectorAll('button, [role="button"]')) { if (txtOf(b)) continue; const q = b.getBoundingClientRect(); if (q.width && q.width < 60 && q.top - r.top < 70 && r.right - q.right < 70) { x = b; break; } }
+    }
+    return x;
+  }
+  function promoTryClose(box) {
+    const x = promoCloseBtn(box);
+    const fire = (t, type, C) => { try { t.dispatchEvent(new C(type, { bubbles: true, cancelable: true, composed: true, button: 0, key: 'Escape', code: 'Escape', keyCode: 27, which: 27 })); } catch (e) {} };
+    if (x) { fire(x, 'pointerdown', PointerEvent); fire(x, 'mousedown', MouseEvent); fire(x, 'pointerup', PointerEvent); fire(x, 'mouseup', MouseEvent); try { x.click(); } catch (e) {} return; }
+    for (const t of [box.querySelector('button, [tabindex]') || box, document, window]) { fire(t, 'keydown', KeyboardEvent); fire(t, 'keyup', KeyboardEvent); }
+  }
+  const promoOpen = new Set();   // ads hidden but possibly still open in TradingView
   function closePromo(box) {
     if (box.dataset.tvwpPromo) return;
-    box.dataset.tvwpPromo = '1'; promoHidden++;
-    // close it the way you would (its close button or Esc), so TradingView knows it's gone; hide it either way
-    const x = box.querySelector('[data-name="close"], [data-qa-id="close"], button[aria-label*="close" i], button[title*="close" i], [class*="close-"], [class*="closeButton"]');
-    try { if (x) x.click(); else box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })); } catch (e) {}
+    box.dataset.tvwpPromo = '1'; box.dataset.tvwpPromoAt = Date.now(); promoHidden++;
+    promoTryClose(box);
     box.style.setProperty('display', 'none', 'important');
+    promoOpen.add(box);
+    let tries = 0;
+    const again = () => { if (!box.isConnected) { promoOpen.delete(box); return; } if (++tries <= 3) { promoTryClose(box); setTimeout(again, 800); } };
+    setTimeout(again, 800);
   }
+  /* Safety net: if the price stops moving while an ad Wick hid is still on the page, that ad is what's pausing the chart.
+     Try closing it again; if the price still doesn't move, show it so you can close it yourself (and say so). */
+  let feedSig = '', feedAt = Date.now(), feedFixAt = 0;
+  function marketOpenNow() {
+    const ny = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })), d = ny.getDay(), h = ny.getHours() + ny.getMinutes() / 60;
+    if (d === 6 || (d === 5 && h >= 17) || (d === 0 && h < 18)) return false;   // weekend
+    return !(h >= 17 && h < 18);                                               // CME daily break
+  }
+  setInterval(() => {
+    let sig = '';
+    try { const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model(), b = m.mainSeries().bars(), v = b.valueAt(b.lastIndex()); sig = v ? v[0] + ':' + v[4] + ':' + v[5] : ''; } catch (e) { return; }
+    if (sig !== feedSig) { feedSig = sig; feedAt = Date.now(); return; }
+    const live = [...promoOpen].filter(b => b.isConnected);
+    if (!live.length || !marketOpenNow() || document.hidden) return;
+    const still = Date.now() - feedAt;
+    if (still > 10000 && Date.now() - feedFixAt > 7000) {
+      feedFixAt = Date.now();
+      if (still < 24000) { live.forEach(promoTryClose); return; }   // first: close them again
+      for (const b of live) { b.style.removeProperty('display'); promoOpen.delete(b); b.dataset.tvwpPromoKept = '1'; }
+      try { bridgeSend({ t: 'notify', key: 'promo-pause-' + Date.now(), title: 'TradingView paused the chart behind an ad', body: 'Wick couldn\'t close it for you. Close the pop-up on your chart and prices start moving again.' }); } catch (e) {}
+    }
+  }, 2000);
   function promoScan() {
     promoQueued = false;
     for (const b of document.querySelectorAll('[data-tvwp-promo]')) if (b.querySelector('[class*="layout__area"], [data-name^="header-toolbar"], [class*="toolbar"], canvas, .chart-gui-wrapper') || b.matches('[class*="layout__area"]')) { delete b.dataset.tvwpPromo; b.style.removeProperty('display'); }
@@ -462,7 +503,7 @@
       let top = d; while (top.parentElement && top.parentElement !== document.body && top.parentElement.id !== 'overlap-manager-root') top = top.parentElement;
       boxes.add(top.parentElement && top.parentElement.id === 'overlap-manager-root' ? top : d);
     }
-    for (const b of boxes) if (b && !b.dataset.tvwpPromo && b.id !== 'tvwp-host' && shown(b) && isPromo(b)) closePromo(b);
+    for (const b of boxes) if (b && !b.dataset.tvwpPromo && !b.dataset.tvwpPromoKept && b.id !== 'tvwp-host' && shown(b) && isPromo(b)) closePromo(b);
     // pop-ups TradingView puts elsewhere (hover pop-ups like "Analyze markets in TradingView Desktop … Explore Cyber Monday
     // offers"): start from the offer button and close the floating box around it
     // offer buttons: in what TradingView just added (right away), and the whole page every 3 s
