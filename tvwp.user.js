@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.25
+// @version      3.34.26
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.25';
+  const VERSION = '3.34.26';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2406,6 +2406,16 @@
      moves the crosshair itself. If TradingView's crosshair can't be reached, Wick draws a small snap dot instead. */
   DR.mods = { shiftKey: false, ctrlKey: false, metaKey: false };
   const drMods = e => { DR.mods = { shiftKey: !!e.shiftKey, ctrlKey: !!e.ctrlKey, metaKey: !!e.metaKey }; };
+  // Is one of TradingView's order / position / fill / alert lines under the mouse? (TradingView works that out on every
+  // mouse move; its trading lines are tools named LineToolOrder, LineToolPosition, LineToolExecution)
+  function tvTradeHover() {
+    try {
+      const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model(), mm = m && typeof m.hoveredSource === 'function' ? m : m.model();
+      const hs = mm.hoveredSource && mm.hoveredSource(); if (!hs) return false;
+      const n = String(hs.toolname || (hs.constructor && hs.constructor.name) || '');
+      return /^LineTool(Order|Position|Execution)$|Alert/i.test(n);
+    } catch (e) { return false; }
+  }
   function drTvModel() {
     try {
       const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model();
@@ -3260,7 +3270,8 @@
       DR.draft = d; DR.drag = { mode: 'create', x0: L.x, y0: L.y, moved: false };
       drKick(); return;
     }
-    const hit = drHit(c, L.x, L.y, L.W, L.H);
+    // your orders, position and alert lines come first, like on TradingView: if one is under the mouse, the click is TradingView's
+    const hit = tvTradeHover() ? null : drHit(c, L.x, L.y, L.W, L.H);
     if (!hit) { if (DR.sel) { DR.sel = null; drKick(); } return; }
     swallow(e);
     DR.sel = hit.d.id;
@@ -3304,7 +3315,7 @@
     // hover: TradingView shows handles and a pointer over a drawing
     const L = drLocal(e);
     DR.mouse = L ? { x: L.x, y: L.y, ev: { ctrlKey: e.ctrlKey, metaKey: e.metaKey } } : null;
-    const hit = L && c && !DR.tool ? drHit(c, L.x, L.y, L.W, L.H) : null;
+    const hit = L && c && !DR.tool && !tvTradeHover() ? drHit(c, L.x, L.y, L.W, L.H) : null;
     const id = hit ? hit.d.id : null;
     const hh = hit && hit.h >= 0 ? { id: hit.d.id, h: hit.h } : null;
     if (JSON.stringify(hh) !== JSON.stringify(DR.hoverH || null)) { DR.hoverH = hh; drKick(); }
@@ -3477,7 +3488,7 @@
   window.addEventListener('dblclick', e => {
     if (!drOn() || DR.tool) return;
     const L = drLocal(e), c = drCtx(); if (!L || !c) return;
-    const hit = drHit(c, L.x, L.y, L.W, L.H); if (!hit) return;
+    const hit = tvTradeHover() ? null : drHit(c, L.x, L.y, L.W, L.H); if (!hit) return;
     swallow(e); DR.sel = hit.d.id; drKick(); drBarSync(true); drSettings();
   }, true);
 

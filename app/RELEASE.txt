@@ -1,3 +1,3 @@
-Wick 1.8.25 — fix: the chart froze whenever an ad popped up.
+Wick 1.8.26 — your orders come first.
 
-TradingView keeps the chart paused while an ad is open. Hide ads was hiding some ads without really closing them, so the price froze behind an invisible pop-up. Now Wick closes ads the way you would (their close button or Esc) and checks they really closed. If the price stops while an ad it hid is still open, Wick tries again and, if that fails, shows the ad so you can close it (with a notification).
+When one of TradingView's order, position, fill or alert lines is under the mouse, clicks and drags go to it, even if a Wick drawing is underneath. Everywhere else, Wick drawings work as before.
