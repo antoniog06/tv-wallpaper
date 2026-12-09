@@ -1,3 +1,10 @@
-Wick 1.8.26 — your orders come first.
+Wick 1.8.27 — bug fixes for drawings and the app.
 
-When one of TradingView's order, position, fill or alert lines is under the mouse, clicks and drags go to it, even if a Wick drawing is underneath. Everywhere else, Wick drawings work as before.
+- Long / Short Position: the open P&L and the filled part now follow the price live, inside the bar (they used to wait for the next bar).
+- Drawings stay in step between two TradingView tabs in Chrome (the other tab could keep an old copy and write it back over your edit).
+- Keys pressed in TradingView's own dialogs and menus are TradingView's: Escape closes the dialog, and Delete no longer removes the Wick drawing you had selected.
+- Clone no longer copies the drawing's alert (no double alarms).
+- A drawing hidden with More → Hide can be shown again: Drawings page → "Show hidden".
+- A Cross Line stays on the chart when its vertical line scrolls off screen.
+- "Remove drawings" now says Undo (Ctrl+Z) brings them back (it does).
+- Desktop app: a save Windows blocks for a moment (antivirus, search indexer) is retried instead of lost; a full disk while saving a video no longer causes an error.

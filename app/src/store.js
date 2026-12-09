@@ -35,12 +35,19 @@ class Store {
     try { return JSON.parse(fs.readFileSync(this.file(name), 'utf8')); } catch (e) { return fallback; }
   }
   // Writes go to a temp file first, so a crash never leaves a half-written journal.
-  write(name, value, now) {
+  // Windows sometimes blocks the rename for a moment (antivirus or the search indexer has the file open): try again
+  // a few times instead of losing that save.
+  write(name, value, now, tries = 0) {
     clearTimeout(this.timers[name]);
     const go = () => {
       const f = this.file(name), tmp = f + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(value));
-      fs.renameSync(tmp, f);
+      try {
+        fs.writeFileSync(tmp, JSON.stringify(value));
+        fs.renameSync(tmp, f);
+      } catch (e) {
+        if (tries < 6) { this.timers[name] = setTimeout(() => this.write(name, value, true, tries + 1), 300 * (tries + 1)); return; }
+        try { fs.writeFileSync(f, JSON.stringify(value)); } catch (e2) { if (this.log) this.log(`save ${name} failed: ${e2.message}`); }
+      }
     };
     if (now) go(); else this.timers[name] = setTimeout(go, 400);
   }

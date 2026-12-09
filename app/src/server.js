@@ -137,7 +137,9 @@ function startServer({ store, script, homeHtml, hooks, log }) {
         if (wall && (store.walls[m.id] || store.wallTomb[m.id])) return;
         const file = wall ? store.wallPath(m.id, m.mime) : store.videoPath(m.id, m.mime), tmp = file + '.part';
         const prev = uploads.get(ws); if (prev) try { prev.stream.destroy(); } catch (e) {}
-        uploads.set(ws, { kind: wall ? 'wall' : 'video', meta: wall ? m.meta : null, id: m.id, file, tmp, mime: m.mime, size: +m.size || 0, bytes: 0, stream: fs.createWriteStream(tmp) });
+        const stream = fs.createWriteStream(tmp);
+        stream.on('error', e => { log(`saving ${m.id} failed: ${e.message}`); if (uploads.get(ws) && uploads.get(ws).stream === stream) uploads.delete(ws); try { fs.unlinkSync(tmp); } catch (x) {} });   // (disk full etc.: no crash)
+        uploads.set(ws, { kind: wall ? 'wall' : 'video', meta: wall ? m.meta : null, id: m.id, file, tmp, mime: m.mime, size: +m.size || 0, bytes: 0, stream });
         break;
       }
       case 'vend': {
@@ -211,13 +213,13 @@ function startServer({ store, script, homeHtml, hooks, log }) {
         // a window that can't load the video address directly gets it through the link
         const v = m.kind === 'wall' ? store.walls[m.id] : store.videos.get(m.id);
         if (!v) { send(ws, { t: 'vdata', kind: m.kind || 'video', id: m.id, missing: true, last: true }); return; }
-        const step = 384 * 1024, size = v.size; let i = 0;
-        const fd = fs.openSync(v.file, 'r');
+        const step = 384 * 1024; let i = 0, fd, size;
+        try { fd = fs.openSync(v.file, 'r'); size = fs.fstatSync(fd).size; } catch (e) { send(ws, { t: 'vdata', kind: m.kind || 'video', id: m.id, missing: true, last: true }); return; }
         const pump = () => {
           if (ws.readyState !== 1) { fs.closeSync(fd); return; }
           if (ws.bufferedAmount > 8 * 1048576) return setTimeout(pump, 30);
-          const buf = Buffer.alloc(Math.min(step, size - i * step));
-          fs.readSync(fd, buf, 0, buf.length, i * step);
+          const buf = Buffer.alloc(Math.max(0, Math.min(step, size - i * step)));
+          try { fs.readSync(fd, buf, 0, buf.length, i * step); } catch (e) { try { fs.closeSync(fd); } catch (x) {} send(ws, { t: 'vdata', kind: m.kind || 'video', id: m.id, missing: true, last: true }); return; }
           const last = (i + 1) * step >= size;
           send(ws, { t: 'vdata', kind: m.kind || 'video', id: m.id, i, mime: v.mime, size, last, b64: buf.toString('base64') });
           i++;

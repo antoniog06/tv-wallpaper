@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.26
+// @version      3.34.27
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.26';
+  const VERSION = '3.34.27';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -2289,8 +2289,10 @@
     for (const id of deleted || []) delete DR.shadow[id];
     clearTimeout(drSaveT);
     drSaveT = setTimeout(() => { try { localStorage.setItem('tvwp_drawings', JSON.stringify({ items: DR.items, tomb: DR.tomb })); } catch (e) {} }, 200);
-    if (changed && changed.length) { bridgeSend({ t: 'dput', recs: changed }); bc && bc.postMessage({ type: 'drawings' }); }
-    if (deleted && deleted.length) { bridgeSend({ t: 'ddel', ids: deleted }); bc && bc.postMessage({ type: 'drawings' }); }
+    // other tabs get the changed drawings themselves (re-reading storage raced the 200 ms save: they took the old copy
+    // and could write it back over your edit)
+    if (changed && changed.length) { bridgeSend({ t: 'dput', recs: changed }); bc && bc.postMessage({ type: 'drawings', recs: changed }); }
+    if (deleted && deleted.length) { bridgeSend({ t: 'ddel', ids: deleted }); bc && bc.postMessage({ type: 'drawings', ids: deleted }); }
     DR.ver++;
   }
   drLoad();
@@ -2941,7 +2943,7 @@
   function drHost() { return indPaneEl(); }
   // a drawing entirely left or right of what's on screen (and not extended into it) isn't drawn
   function drOffscreen(c, d, W) {
-    if (!d.pts || !d.pts.length || d.type === 'hl') return false;
+    if (!d.pts || !d.pts.length || d.type === 'hl' || d.type === 'cross') return false;   // (a cross line's horizontal line always crosses the screen)
     let lo = Infinity, hi = -Infinity;
     for (const q of d.pts) { const x = drIdxToX(c, drTimeToIdx(c, q.t)); if (!isFinite(x)) return false; if (x < lo) lo = x; if (x > hi) hi = x; }
     const pad = 300;   // labels, stats and text can reach past the points
@@ -2971,7 +2973,10 @@
     }
     const W = host.clientWidth, H = host.clientHeight, dpr = window.devicePixelRatio || 1;
     const xPanes = drExtPanes(host);
-    const sig = [xPanes.map(p => p.clientWidth + 'x' + p.clientHeight).join(','), DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : '', DR.snapMk ? DR.snapMk.x + ',' + DR.snapMk.y : '', DR.hoverH ? DR.hoverH.id + ':' + DR.hoverH.h : '', DR.drag ? DR.drag.mode + DR.drag.h : '', chartBg()].join('|');
+    const list = drShown().sort((a, b) => (a.z || 0) - (b.z || 0));
+    // a Long / Short Position's open P&L and filled part follow the live price inside the bar (the bar's time doesn't change)
+    const nB = c.d.t.length - 1, livePx = list.some(d => IS_POS(d.type)) ? [c.d.h[nB], c.d.l[nB], c.d.c[nB]].join(',') : '';
+    const sig = [livePx, xPanes.map(p => p.clientWidth + 'x' + p.clientHeight).join(','), DR.ver, DR.sel, DR.hover, W, H, dpr, c.ts.barSpacing(), c.ts.indexToCoordinate(c.d.idx[c.d.idx.length - 1]), drPY(c, c.fv), drPY(c, c.fv * 1.01), DR.barsSig, drSym(), JSON.stringify(drRes()), DR.draft ? JSON.stringify(DR.draft.pts) : '', DR.snapMk ? DR.snapMk.x + ',' + DR.snapMk.y : '', DR.hoverH ? DR.hoverH.id + ':' + DR.hoverH.h : '', DR.drag ? DR.drag.mode + DR.drag.h : '', chartBg()].join('|');
     if (sig === DR.sig) return;
     DR.sig = sig;
     const cv = DR.canvas;
@@ -2979,7 +2984,6 @@
     if (cv.height !== Math.round(H * dpr)) cv.height = Math.round(H * dpr);
     const g = cv.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const list = drShown().sort((a, b) => (a.z || 0) - (b.z || 0));
     // a selected drawing that isn't on this chart any more (other symbol, hidden on this timeframe) is let go, so Delete or a
     // click can't touch a drawing you can't see
     // (not while its Settings are open: hiding it on this timeframe from the Visibility tab keeps the dialog, like TradingView)
@@ -3401,6 +3405,8 @@
     if (!drOn()) return;
     const tgt = (typeof e.composedPath === 'function' && e.composedPath()[0]) || e.target, tag = (tgt && tgt.tagName) || '';
     if (/INPUT|TEXTAREA|SELECT/.test(tag) || (tgt && tgt.isContentEditable)) return;
+    // keys pressed in one of TradingView's own dialogs / menus are TradingView's (Escape closes it; Delete doesn't remove your drawing)
+    if (tgt && tgt.closest && tgt.closest('[role="dialog"], [role="menu"], [data-dialog-name], #overlap-manager-root')) return;
     if (e.key === 'Escape' && (DR.tool || DR.draft || DR.sel)) { swallow(e); DR.draft = null; DR.sel = null; drSetTool(null); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && DR.sel && !DR.drag) { swallow(e); drDelete(DR.sel); return; }
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey, k = (e.key || '').toLowerCase();
@@ -3432,9 +3438,9 @@
       }
     }
     // TradingView's tool hotkeys start Wick's version
-    if (S.draw.useTv && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && TV_TOOL_KEYS[e.key.toLowerCase()]) {
+    if (S.draw.useTv && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && TV_TOOL_KEYS[k]) {
       swallow(e);
-      const t = TV_TOOL_KEYS[e.key.toLowerCase()], c = drCtx();
+      const t = TV_TOOL_KEYS[k], c = drCtx();
       // TradingView: Alt+J / Alt+V / Alt+C draw the ray / vertical line / cross line right where the mouse is; Alt+T picks the tool
       if (DR_HERE.has(t) && DR.mouse && c) {
         drSetTool(null);
@@ -3444,7 +3450,7 @@
       }
       drSetTool(t); return;
     }
-    if (S.draw.useTv && e.altKey && e.shiftKey && !e.ctrlKey && e.key.toLowerCase() === 'r') { swallow(e); drSetTool('rect'); }
+    if (S.draw.useTv && e.altKey && e.shiftKey && !e.ctrlKey && k === 'r') { swallow(e); drSetTool('rect'); }
   }
   // TradingView's own buttons for these tools start Wick's version (so they don't use TradingView's drawing slots)
   function drTvButton(e) {
@@ -3732,7 +3738,8 @@
     $s('#fMore').onclick = e => {
       const d = sel(); if (!d) return;
       drMenu(e.currentTarget, [
-        ['Clone', () => { const c2 = JSON.parse(JSON.stringify(d)); c2.id = drNewId(); c2.z = Date.now(); c2.locked = false; const c = drCtx(); if (c) c2.pts = c2.pts.map(q => ({ t: q.t + c.step * 3, p: q.p })); drCommit(c2); DR.sel = c2.id; drKick(); }],
+        // (the copy doesn't get the alert, like TradingView: one drawing = one alert, no double alarms)
+        ['Clone', () => { const c2 = JSON.parse(JSON.stringify(d)); c2.id = drNewId(); c2.z = Date.now(); c2.locked = false; delete c2.alert; const c = drCtx(); if (c) c2.pts = c2.pts.map(q => ({ t: q.t + c.step * 3, p: q.p })); drCommit(c2); DR.sel = c2.id; drKick(); }],
         ['Bring to front', () => edit(x => { x.z = Date.now(); })],
         ['Send to back', () => edit(x => { x.z = Math.min(...Object.values(DR.items).map(i => i.z || 0)) - 1; })],
         '-',
@@ -3744,10 +3751,10 @@
     // clicks outside a popup close it
     window.addEventListener('pointerdown', e => { if (!e.composedPath().includes(hostEl)) { $s('#pop').hidden = true; } }, true);
   }
-  // a small "are you sure" under a button (removing can't be undone)
+  // a small "are you sure" under a button (Undo brings them back)
   function drConfirm(anchor, text, yes) {
     const a = DR.ui.$('#bDel');
-    const pop = drPopAt(a, `<div style="max-width:240px;font-size:13px;line-height:1.4">${text}<div style="font-size:12px;color:#8c8c8c;margin-top:4px">This can't be undone.</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn2" id="cNo">Cancel</button><button class="btn2 pri" id="cYes">Remove</button></div></div>`);
+    const pop = drPopAt(a, `<div style="max-width:240px;font-size:13px;line-height:1.4">${text}<div style="font-size:12px;color:#8c8c8c;margin-top:4px">Undo (Ctrl+Z) brings them back.</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn2" id="cNo">Cancel</button><button class="btn2 pri" id="cYes">Remove</button></div></div>`);
     pop.querySelector('#cNo').onclick = () => { pop.hidden = true; };
     pop.querySelector('#cYes').onclick = () => { pop.hidden = true; yes(); };
   }
@@ -8254,10 +8261,18 @@
       $('#dTvRow').hidden = tvN == null; if (tvN != null) $('#dTv').textContent = `TradingView's own drawings on this chart: ${tvN}`;
       const names = list => { const n = {}; for (const d of list) n[d.type] = (n[d.type] || 0) + 1; return Object.entries(n).sort((a, b) => b[1] - a[1]).map(([t, k]) => `${k} ${TOOL_TITLE[t] || t}`).join(' · '); };
       const hid = new Set(S.draw.hiddenSyms || []);
+      const hidOne = k => by[k].filter(d => d.hidden).length;   // drawings hidden one at a time (More → Hide)
       $('#dList').innerHTML = Object.keys(by).sort((a, b) => (b === sym) - (a === sym) || by[b].length - by[a].length).map(k => `
-        <div class="item dsym${hid.has(k) ? ' off' : ''}"><div class="txt"><b>${esc(k)}${k === sym && !WICK_HOME ? ' <span class="ptag">this chart</span>' : ''} · ${by[k].length}</b><small>${esc(names(by[k]))}${hid.has(k) ? ' · hidden' : ''}</small></div>
+        <div class="item dsym${hid.has(k) ? ' off' : ''}"><div class="txt"><b>${esc(k)}${k === sym && !WICK_HOME ? ' <span class="ptag">this chart</span>' : ''} · ${by[k].length}</b><small>${esc(names(by[k]))}${hid.has(k) ? ' · hidden' : ''}${hidOne(k) ? ` · ${hidOne(k)} hidden one by one` : ''}</small></div>
           ${WICK_HOME || k === sym ? '' : `<button class="btn" data-go="${esc(k)}" title="Open this symbol on the chart">Open</button>`}
+          ${hidOne(k) ? `<button class="btn" data-sh="${esc(k)}" title="Show the drawings you hid with More → Hide">Show ${hidOne(k)} hidden</button>` : ''}
           <button class="btn" data-hs="${esc(k)}">${hid.has(k) ? 'Show' : 'Hide'}</button><button class="btn" data-rm="${esc(k)}">Remove</button></div>`).join('') || '<div class="item"><div class="txt"><small>No Wick drawings yet.</small></div></div>';
+      $('#dList').querySelectorAll('[data-sh]').forEach(b => b.onclick = () => {
+        const recs = Object.values(DR.items).filter(d => d.sym === b.dataset.sh && d.hidden);
+        for (const d of recs) { delete d.hidden; d.upd = Date.now(); }
+        if (recs.length) { drSave(recs); drKick(); }
+        renderDrawPage();
+      });
       $('#dList').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { try { window.TradingViewApi.activeChart().setSymbol(b.dataset.go); } catch (e) {} setTimeout(renderDrawPage, 1200); });
       $('#dList').querySelectorAll('[data-hs]').forEach(b => b.onclick = () => { drHideSym(b.dataset.hs, !hid.has(b.dataset.hs)); renderDrawPage(); });
       $('#dList').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => sure(b, 'Remove', () => { drRemoveSym(b.dataset.rm); renderDrawPage(); }));
@@ -8270,7 +8285,7 @@
     $('#dUseTv').onchange = e => { S.draw.useTv = e.target.checked; save('draw'); drMarkTvButtons(); };
     $('#dBar').onchange = e => { S.draw.bar = e.target.checked; save('draw'); drToolbarSync(); };
     const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
-    // click twice to remove (it can't be undone)
+    // click twice to remove (Undo on the drawing toolbar brings them back)
     function sure(b, label, go) {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Click again to remove'; setTimeout(() => { if (b.isConnected) { b.dataset.sure = ''; b.textContent = label; } }, 3000); return; }
       b.dataset.sure = ''; b.textContent = label; go();
@@ -8280,7 +8295,7 @@
     setInterval(() => {
       if (document.hidden || !panel.classList.contains('open') || S.ui.tab !== 'draw') { drPageSig = ''; return; }
       let tvN = ''; try { if (!WICK_HOME) tvN = window.TradingViewApi.activeChart().getAllShapes().length; } catch (e) {}
-      const sig = [Object.values(DR.items).map(d => d.sym).sort().join(), drSym(), S.draw.hideAll, (S.draw.hiddenSyms || []).join(), tvN].join('|');
+      const sig = [Object.values(DR.items).map(d => d.sym + (d.hidden ? '-' : '')).sort().join(), drSym(), S.draw.hideAll, (S.draw.hiddenSyms || []).join(), tvN].join('|');
       if (sig !== drPageSig) { if (drPageSig) renderDrawPage(); drPageSig = sig; }
     }, 1500);
     function drTplRow(msg) {
@@ -8404,7 +8419,11 @@
       if (t === 'draw') { drToolbarSync(); drKick(); }
       buildUI.refresh && buildUI.refresh();
   }
-  if (bc) bc.onmessage = e => applyPart(e.data && e.data.type);
+  if (bc) bc.onmessage = e => {
+    const m = e.data || {};
+    if (m.type === 'drawings' && (m.recs || m.ids)) { drApplyRemote(m.recs, m.ids); buildUI.refresh && buildUI.refresh(); return; }
+    applyPart(m.type);
+  };
 
   /* =========================================================
    * Wick app link: shares settings, the journal, videos and the lockout

@@ -24,6 +24,7 @@ function log(m) {
 process.on('uncaughtException', e => log('crash: ' + (e && e.stack || e)));
 
 const store = new Store(dataDir);
+store.log = log;
 const savePrefs = () => store.write('app.json', store.prefs);
 const script = scriptManager({ bundled: path.join(__dirname, 'wick.user.js'), cacheFile: path.join(userDir, 'wick.user.js'), fetch: (u, o) => net.fetch(u, o), log });
 const tv = tradingView({ prefs: store.prefs, savePrefs, script, log, attach: l => server && server.attach(l) });
