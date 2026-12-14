@@ -1,10 +1,11 @@
-Wick 1.8.27 — bug fixes for drawings and the app.
+Wick 1.8.28 — a simpler Wick: 6 pages instead of 15.
 
-- Long / Short Position: the open P&L and the filled part now follow the price live, inside the bar (they used to wait for the next bar).
-- Drawings stay in step between two TradingView tabs in Chrome (the other tab could keep an old copy and write it back over your edit).
-- Keys pressed in TradingView's own dialogs and menus are TradingView's: Escape closes the dialog, and Delete no longer removes the Wick drawing you had selected.
-- Clone no longer copies the drawing's alert (no double alarms).
-- A drawing hidden with More → Hide can be shown again: Drawings page → "Show hidden".
-- A Cross Line stays on the chart when its vertical line scrolls off screen.
-- "Remove drawings" now says Undo (Ctrl+Z) brings them back (it does).
-- Desktop app: a save Windows blocks for a moment (antivirus, search indexer) is retried instead of lost; a full disk while saving a video no longer causes an error.
+Related pages are now one page with tabs along the top. Every setting is still there; only where it lives changed.
+- Home: Overview · Trades (the end-of-day summary is on Overview)
+- Risk: Limits · Prop · News
+- Orders: Size · Brackets · Sounds (faster order updates are on Brackets)
+- Chart: Wallpaper · Candles · Streamer (Buy / Sell button colors are on Candles)
+- Tools: Drawings · Indicators
+- Settings: General · Wick app · Shortcuts
+
+Each page remembers the tab you were last on. A tab whose main switch is off says what it does and where the switch is, instead of showing a blank page.

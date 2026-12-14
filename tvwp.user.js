@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.27
+// @version      3.34.28
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.27';
+  const VERSION = '3.34.28';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -5858,11 +5858,20 @@
   .ng.shut .grp i { transform: rotate(0deg); }
   .ng.shut .ng-b { display: none; }
   .ng-b { display: flex; flex-direction: column; gap: 1px; }
-  .tabs button[data-tab] { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 9px; border: none; border-radius: 8px;
+  .tabs button[data-page] { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 9px; border: none; border-radius: 8px;
     background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; opacity: .82; }
   .tabs button svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
-  .tabs button[data-tab]:hover { background: var(--card); opacity: 1; }
-  .tabs button[data-tab].on { background: var(--accent); color: #fff; opacity: 1; font-weight: 600; box-shadow: 0 4px 14px rgba(91,108,255,.3); }
+  .tabs button[data-page]:hover { background: var(--card); opacity: 1; }
+  .tabs button[data-page].on { background: var(--accent); color: #fff; opacity: 1; font-weight: 600; box-shadow: 0 4px 14px rgba(91,108,255,.3); }
+  .subtabs { display: flex; gap: 6px; padding: 12px 22px 4px; flex-wrap: wrap; }
+  .offnote { padding: 12px 14px; }
+  .offnote > b { display: block; font-size: 13px; }
+  .offnote small b { color: var(--text); }
+  .offnote small { color: var(--muted); font-size: 12px; }
+  .subtabs[hidden] { display: none; }
+  .subtabs button { border: 1px solid var(--line2); background: var(--card); color: var(--text); font: inherit; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; cursor: pointer; opacity: .85; display: flex; align-items: center; gap: 6px; }
+  .subtabs button:hover { opacity: 1; }
+  .subtabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; opacity: 1; font-weight: 600; }
   .tabs-bottom { flex: none; padding: 4px 8px; border-top: 1px solid var(--line); }
   .tabs button.on svg { color: #fff; }
   .tabs button .badge { margin-left: auto; font-size: 10.5px; padding: 1px 6px; border-radius: 10px; background: var(--card2); color: var(--muted); }
@@ -5909,12 +5918,12 @@
   section[data-tab="app"] .item > .btn { flex: none; min-width: 132px; }
   #aDot { width: 10px; height: 10px; border-radius: 50%; background: var(--line2); flex: none; }
   #aDot.on { background: var(--good); box-shadow: 0 0 0 4px rgba(34,195,154,.18); }
-  .panel.mini .bname, .panel.mini .conn > div, .panel.mini .tabs button[data-tab] > span, .panel.mini .grp, .panel.mini .quick, .panel.mini .foot .who, .panel.mini .power { display: none; }
+  .panel.mini .bname, .panel.mini .conn > div, .panel.mini .tabs button[data-page] > span, .panel.mini .grp, .panel.mini .quick, .panel.mini .foot .who, .panel.mini .power { display: none; }
   .panel.mini .brand { flex-direction: column; padding: 12px 0 8px; gap: 8px; }
   .panel.mini .navmini svg { transform: rotate(180deg); }
   .panel.mini .conn { margin: 0 auto 8px; padding: 8px; justify-content: center; }
   .panel.mini .tabs { padding: 2px 6px 8px; }
-  .panel.mini .tabs button[data-tab] { justify-content: center; padding: 8px 0; }
+  .panel.mini .tabs button[data-page] { justify-content: center; padding: 8px 0; }
   .panel.mini .ng.shut .ng-b { display: flex; }
   .panel.mini .foot { flex-direction: column; padding: 9px 0 11px; }
 
@@ -6055,7 +6064,7 @@
   #wFitWarn[hidden], #cNeutral[hidden], #dTvRow[hidden], #dClearSym[hidden], #dDelAll[hidden] { display: none !important; }
   /* shorter screens: tighter sidebar so every page fits without scrolling */
   @media (max-height: 880px) {
-    .tabs button[data-tab] { padding: 4px 9px; }
+    .tabs button[data-page] { padding: 4px 9px; }
     .ng .grp { padding-top: 6px; padding-bottom: 3px; }
     .quick label { padding-top: 2px; padding-bottom: 2px; }
   }
@@ -6280,28 +6289,39 @@
   };
   const PAGES = {
     wall: ['Wallpaper', 'Images and GIFs behind your chart.'],
-    candles: ['Candles', 'Your own candle colors. Only changes what you see.'],
+    candles: ['Candles', 'Your own candle and Buy / Sell button colors. Only changes what you see.'],
     ind: ['Indicators', "Extra indicators on the chart, within your plan's limit."],
     sounds: ['Sounds', 'A sound when your orders fill, per order type.'],
-    trading: ['Brackets', 'Win / lose amounts on your take-profit and stop orders.'],
+    trading: ['Brackets', 'Win / lose amounts on your take-profit and stop orders, and faster order updates.'],
     stream: ['Streamer', 'Hide your P&L and balances while streaming.'],
-    home: ['Home', 'Your trading at a glance.'],
+    home: ['Overview', 'Your trading at a glance, and your end-of-day summary.'],
     journal: ['Trades', 'Every trade recorded automatically, with an optional chart video.'],
-    risk: ['Discipline', 'Daily limits and lockout. Never stops you closing a trade.'],
-    size: ['Position size', 'How many contracts to trade for the risk you choose.'],
-    prop: ['Prop tracker', 'Your funded-account rules, tracked live.'],
+    risk: ['Limits', 'Daily limits and lockout. Never stops you closing a trade.'],
+    size: ['Size', 'How many contracts to trade for the risk you choose.'],
+    prop: ['Prop', 'Your funded-account rules, tracked live.'],
     news: ['News', 'High-impact US economic events, with warnings before they hit.'],
-    extras: ['Settings', 'Ads, appearance, shortcuts and info.'],
+    extras: ['General', 'Ads, appearance and performance.'],
+    keys: ['Shortcuts', 'Keyboard shortcuts and version.'],
     draw: ['Drawings', 'Unlimited drawings on any plan, drawn by Wick.'],
     app: ['Wick app', 'One journal, settings and lockout for Chrome and the TradingView app.']
   };
+  // The sidebar's pages, and the tabs inside each page (each tab is one <section data-tab>).
+  const NAV_PAGES = [
+    ['home', 'Home', 'home', ['home', 'journal']],
+    ['risk', 'Risk', 'risk', ['risk', 'prop', 'news']],
+    ['orders', 'Orders', 'size', ['size', 'trading', 'sounds']],
+    ['chart', 'Chart', 'candles', ['wall', 'candles', 'stream']],
+    ['tools', 'Tools', 'draw', ['draw', 'ind']],
+    ['settings', 'Settings', 'extras', ['extras', 'app', 'keys']]
+  ];
+  const TAB_PAGE = {}; for (const [k, , , tabs] of NAV_PAGES) for (const t of tabs) TAB_PAGE[t] = k;
   // A setting row: title, a one-line summary, the control, and optional details behind an (i).
   const item = (title, desc, control, more) => `<div class="item"><div class="txt"><b>${title}${more ? `<button class="info" type="button" tabindex="0" data-tip="${String(more).replace(/"/g, '&quot;')}" aria-label="More about this">i</button>` : ''}</b>${desc ? `<small>${desc}</small>` : ''}</div>${control}</div>`;
   // A titled group of settings. when = '#id' shows it only while that switch is on (or that number is above 0).
   const grp = (title, inner, when) => `<div class="card pg"${when ? ` data-when="${when}"` : ''}>${title ? `<div class="pg-h">${title}</div>` : ''}${inner}</div>`;
   const dep = (when, inner) => `<div class="dep" data-when="${when}">${inner}</div>`;
   const how = (title, inner) => `<details class="how"><summary>${title}</summary><div class="hint">${inner}</div></details>`;
-  const NAV = (tab, label) => `<button data-tab="${tab}">${ICON[tab]}<span>${label}</span><span class="badge" data-badge="${tab}" hidden></span></button>`;
+  const NAV = ([k, label, icon, tabs]) => `<button data-page="${k}" title="${label}">${ICON[icon]}<span>${label}</span>${tabs.map(t => `<span class="badge" data-badge="${t}" hidden></span>`).join('')}</button>`;
 
   const HTML = `
   <button class="fab" title="Wick (Alt+Shift+W)">${ICON.logo}</button>
@@ -6315,12 +6335,7 @@
         <button class="power" id="power" title="Turn everything off (Alt+Shift+X)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1011.4 0"/></svg></button></div>
       <div class="conn"><span class="dot" id="connDot"></span><div><b id="connName">TradingView</b><small id="connText">Checking…</small></div></div>
       <nav class="tabs">
-        <div class="ng" data-grp="charts"><button class="grp" type="button">Charts<i>›</i></button><div class="ng-b">
-          ${NAV('wall', 'Wallpaper')}${NAV('candles', 'Candles')}${NAV('ind', 'Indicators')}${NAV('draw', 'Drawings')}</div></div>
-        <div class="ng" data-grp="trading"><button class="grp" type="button">Trading<i>›</i></button><div class="ng-b">
-          ${NAV('risk', 'Discipline')}${NAV('prop', 'Prop tracker')}${NAV('size', 'Position size')}${NAV('trading', 'Brackets')}${NAV('sounds', 'Sounds')}${NAV('news', 'News')}${NAV('stream', 'Streamer')}</div></div>
-        <div class="ng" data-grp="journal"><button class="grp" type="button">Journal<i>›</i></button><div class="ng-b">
-          ${NAV('home', 'Home')}${NAV('journal', 'Trades')}</div></div>
+        ${NAV_PAGES.slice(0, 5).map(NAV).join('')}
       </nav>
       <div class="quick">
         <label title="Wallpaper and candle colors together"><span>Skins <kbd>Alt+Shift+B</kbd></span><input type="checkbox" id="qSkins"></label>
@@ -6328,11 +6343,12 @@
         <label><span>Sounds</span><input type="checkbox" id="qSounds"></label>
         <label><span>Streamer <kbd>Alt+Shift+S</kbd></span><input type="checkbox" id="qStream"></label>
       </div>
-      <div class="tabs tabs-bottom">${NAV('app', 'Wick app')}${NAV('extras', 'Settings')}</div>
+      <div class="tabs tabs-bottom">${NAV(NAV_PAGES[5])}</div>
       <div class="foot"><span class="me" id="meAv">W</span><div class="who"><b id="meName">Wick</b><small id="meVer">v${VERSION} · Alt+Shift+W</small></div><button class="thm" id="thmBtn" title="Theme"></button></div>
     </aside>
     <main><div class="backdrop" id="backdrop"></div>
       <header><div class="t"><h1 id="pgTitle"></h1><p id="pgSub"></p></div><button class="pill live sbadge" id="strBadge" title="Streamer mode is on · click to turn off (Alt+Shift+S)" hidden>● Streamer</button><span class="pill" id="pill"></span><label class="hdr-ctl" id="hdrCtl" hidden><span id="hdrCtlLbl"></span></label><button class="x" title="Close">×</button></header>
+      <div class="subtabs" id="subTabs" hidden></div>
       <div class="offbar" id="offbar">Everything is turned off. Your settings are saved. <button class="btn primary slim" id="powerOn">Turn back on</button></div>
       <div class="content">
 
@@ -6379,6 +6395,9 @@
         <div class="item" id="cNeutral" hidden><div class="txt"><small id="cNeutralTxt"></small></div><button class="btn" id="cNeutralFix">Make them colored</button></div>
         <div class="sub"><div class="row"><button class="btn" id="redetect">Re-detect colors</button><button class="btn" id="cReset">Turn off</button></div></div>
       </div>
+      ${grp('Chart buttons', `
+        ${item('Buy button', '', '<div class="row"><span class="hint" id="gBuyLbl"></span><input type="color" id="gBuy"><button class="btn slim" id="gBuyReset">Reset</button></div>')}
+        ${item('Sell button', '', '<div class="row"><span class="hint" id="gSellLbl"></span><input type="color" id="gSell"><button class="btn slim" id="gSellReset">Reset</button></div>')}`)}
     </section>
 
     <section data-tab="ind">
@@ -6423,7 +6442,10 @@
         <div class="card h-cal"><div class="h-cal-h"><b id="hMonth"></b><span style="flex:1"></span><button class="btn slim" id="hPrev">‹</button><button class="btn slim" id="hNext">›</button></div><div class="h-grid" id="hGrid"></div></div>
       </div>
       <div class="card"><div class="pg-h">P&amp;L <span class="hint" style="display:inline;font-weight:400">· line: running total · bars: each day</span></div><div class="h-chart" id="hChart"></div></div>
-      <div class="hint" id="hEmpty" hidden>Your recorded trades show up here. Turn on <b>Trades → Recording</b> and take a trade.</div>
+      <div class="hint" id="hEmpty" hidden>Your recorded trades show up here. Turn on <b>Home → Trades → Recording</b> and take a trade.</div>
+      ${grp('Day summary', `
+        ${item('End-of-day notification', 'After the futures close: your P&amp;L and trade count, with a share card.', '<select id="gEod"><option value="traded">When I traded</option><option value="always">Always</option><option value="off">Off</option></select>', 'Shows once a day, on the chart and as a computer notification (if you allow notifications). With Streamer mode on, the amount is left out.')}
+        ${item('Session closes at (New York time)', '', '<select id="gEodClose"><option value="16:00">4:00 PM</option><option value="16:15">4:15 PM</option><option value="17:00">5:00 PM</option></select>')}`)}
     </section>
 
     <section data-tab="journal">
@@ -6468,7 +6490,7 @@
             <div class="row"><input type="text" id="kPhrase" autocomplete="off" spellcheck="false" style="flex:1"></div>
             <div class="row"><button class="btn" id="kConfirm" disabled>Unlock for the rest of today</button><button class="btn slim" id="kCancel">Stay locked</button></div></div></div>
       </div>
-      ${how('How the lockout works', `If you hit a limit while in a trade, you can still close or shrink it, but not add to it. New orders lock as soon as you're flat. With <b>Journal → Save to a folder</b> set to the same folder in Chrome and the desktop app, a lock in one locks the other. "Turn everything off" doesn't stop the lockout. It covers TradingView only, not your broker's own app.`)}
+      ${how('How the lockout works', `If you hit a limit while in a trade, you can still close or shrink it, but not add to it. New orders lock as soon as you're flat. With <b>Home → Trades → Save to a folder</b> set to the same folder in Chrome and the desktop app, a lock in one locks the other. "Turn everything off" doesn't stop the lockout. It covers TradingView only, not your broker's own app.`)}
     </section>
 
     <section data-tab="size">
@@ -6534,6 +6556,9 @@
         ${item('Show as', '', '<select id="xBrkMode"><option value="ticks">Ticks</option><option value="money">Money</option><option value="both">Ticks + money</option></select>')}
         ${item('Distance from right edge', 'Slide labels so they sit next to your order labels.', '<input type="number" id="xBrkRight" min="0" max="800" step="10">')}
       </div>
+      ${grp('Order updates', `
+        ${item('Faster order updates', 'Demo and prop accounts only.', '<select id="gFast"><option value="0">Off (TradingView\'s 1 s)</option><option value="500">Every 500 ms</option><option value="250">Every 250 ms</option><option value="150">Every 150 ms</option></select>', 'TradingView checks Tradovate for your orders and positions about once a second, so fills show up late. This checks more often while you\'re in a trade, have working orders, or just placed one, and goes back to normal when you\'re flat. It doesn\'t make fills happen sooner at the exchange; it shows them sooner, so sounds, the journal, brackets and the lockout react sooner. Only on demo-type accounts (that includes prop accounts). If Tradovate pushes back with errors, it slows down for a minute.')}
+        <div class="item"><div class="txt"><small id="gFastSt" class="oco-st">Off</small></div></div>`)}
       <div class="hint">Win / lose labels only read your orders. "Cancel the other exit" can cancel orders, and only exits.</div>
     </section>
 
@@ -6595,15 +6620,6 @@
     <section data-tab="extras">
       ${grp('Performance', `
         ${item('This TradingView window', 'Last minute.', '<span class="hint" id="perfLine">–</span>', 'Wick: how much time Wick itself used, per second. TradingView freezes: moments the page was stuck for more than 50 ms (any cause). If the chart lags while Wick stays at a few ms/s, the slowdown is TradingView itself (e.g. a lot of 1-minute history loaded), not Wick.')}`)}
-      ${grp('Chart buttons', `
-        ${item('Buy button', '', '<div class="row"><span class="hint" id="gBuyLbl"></span><input type="color" id="gBuy"><button class="btn slim" id="gBuyReset">Reset</button></div>')}
-        ${item('Sell button', '', '<div class="row"><span class="hint" id="gSellLbl"></span><input type="color" id="gSell"><button class="btn slim" id="gSellReset">Reset</button></div>')}`)}
-      ${grp('Day summary', `
-        ${item('End-of-day notification', 'After the futures close: your P&amp;L and trade count, with a share card.', '<select id="gEod"><option value="traded">When I traded</option><option value="always">Always</option><option value="off">Off</option></select>', 'Shows once a day, on the chart and as a computer notification (if you allow notifications). With Streamer mode on, the amount is left out.')}
-        ${item('Session closes at (New York time)', '', '<select id="gEodClose"><option value="16:00">4:00 PM</option><option value="16:15">4:15 PM</option><option value="17:00">5:00 PM</option></select>')}`)}
-      ${grp('Order updates', `
-        ${item('Faster order updates', 'Demo and prop accounts only.', '<select id="gFast"><option value="0">Off (TradingView\'s 1 s)</option><option value="500">Every 500 ms</option><option value="250">Every 250 ms</option><option value="150">Every 150 ms</option></select>', 'TradingView checks Tradovate for your orders and positions about once a second, so fills show up late. This checks more often while you\'re in a trade, have working orders, or just placed one, and goes back to normal when you\'re flat. It doesn\'t make fills happen sooner at the exchange; it shows them sooner, so sounds, the journal, brackets and the lockout react sooner. Only on demo-type accounts (that includes prop accounts). If Tradovate pushes back with errors, it slows down for a minute.')}
-        <div class="item"><div class="txt"><small id="gFastSt" class="oco-st">Off</small></div></div>`)}
       <div class="card">
         ${item('Turn everything off', 'Your settings stay saved.', '<input type="checkbox" id="gAllOff">', 'Stops every feature at once, except the daily lockout if it\'s on. Shortcut: Alt+Shift+X.')}
         ${item('Hide ads', "Hides TradingView's ads, and closes its upgrade and offer pop-ups (like Black Friday deals) and offer buttons.", '<input type="checkbox" id="xAds">')}
@@ -6613,6 +6629,9 @@
         ${dep('#gGlass', item('Backdrop dim <span class="hint" id="gDimVal"></span>', '', '<input type="range" id="gDim" min="30" max="90" step="2">'))}
         ${item('Button position', 'Drag the button anywhere.', '<button class="btn slim" id="gResetPos">Reset</button>')}
       </div>
+    </section>
+
+    <section data-tab="keys">
       <div class="card">
         ${item('Open / close this window', '', '<span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></span>')}
         ${item('Streamer mode on / off', '', '<span><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></span>')}
@@ -6766,8 +6785,9 @@
     // show settings only when the switch they depend on is on
     function syncDeps() {
       root.querySelectorAll('[data-when]').forEach(el => {
-        const c = root.querySelector(el.dataset.when);
-        const on = !c ? true : c.type === 'checkbox' ? c.checked : +String(c.value).replace(/[^\d.]/g, '') > 0;
+        const neg = el.dataset.when[0] === '!', c = root.querySelector(neg ? el.dataset.when.slice(1) : el.dataset.when);
+        let on = !c ? true : c.type === 'checkbox' ? c.checked : +String(c.value).replace(/[^\d.]/g, '') > 0;
+        if (neg && c) on = !on;
         if (el.hidden === on) el.hidden = !on;
       });
     }
@@ -6786,6 +6806,13 @@
     // Each page's main on/off switch sits in the title bar, like a window toolbar.
     const MASTER = { wall: ['wEnabled', 'Show'], candles: ['cEnabled', 'On'], journal: ['rOn', 'Recording'], sounds: ['sEnabled', 'On'], stream: ['xStream', 'On'], risk: ['kOn', 'Lockout'], prop: ['pOn', 'Tracking'], news: ['nOn', 'On'], draw: ['dOn', 'On'] };
     const masterHome = {};
+    // while a tab's main switch is off, say what the tab does and where the switch is (instead of a blank page)
+    for (const [tab, [id, lbl]] of Object.entries(MASTER)) {
+      const sec = root.querySelector(`section[data-tab="${tab}"]`); if (!sec) continue;
+      const n = document.createElement('div'); n.className = 'card offnote'; n.dataset.when = '!#' + id;
+      n.innerHTML = `<b>${PAGES[tab][1]}</b><small>Off. Turn on <b>${lbl}</b> at the top right.</small>`;
+      sec.insertBefore(n, sec.firstChild);
+    }
     function placeMaster(t) {
       const slot = $('#hdrCtl');
       for (const [tab, [id]] of Object.entries(MASTER)) {           // put every switch back home first
@@ -6812,10 +6839,16 @@
         h.card.classList.add('moved-card');
     }
     function showTab(t) {
-      if (!PAGES[t]) t = 'wall';
-      root.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+      if (!PAGES[t] || !TAB_PAGE[t]) t = 'home';
+      const pg = NAV_PAGES.find(p => p[0] === TAB_PAGE[t]);
+      S.ui.sub = S.ui.sub || {}; S.ui.sub[pg[0]] = t;
+      root.querySelectorAll('.tabs button[data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === pg[0]));
       root.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.dataset.tab === t));
-      $('#pgTitle').textContent = PAGES[t][0];
+      const strip = $('#subTabs');
+      strip.innerHTML = pg[3].map(k => `<button data-sub="${k}" class="${k === t ? 'on' : ''}">${PAGES[k][0]}</button>`).join('');
+      strip.hidden = pg[3].length < 2;
+      strip.querySelectorAll('button').forEach(b => b.onclick = () => { S.ui.tab = b.dataset.sub; save(null); showTab(b.dataset.sub); });
+      $('#pgTitle').textContent = pg[1];
       $('#pgSub').textContent = PAGES[t][1];
       placeMaster(t);
       if (t === 'home') renderHome();
@@ -6826,13 +6859,9 @@
       syncDeps();
     }
     S.ui.closed = S.ui.closed || {};
-    root.querySelectorAll('.ng').forEach(g => {
-      const k = g.dataset.grp;
-      g.classList.toggle('shut', !!S.ui.closed[k]);
-      g.querySelector('.grp').onclick = () => { S.ui.closed[k] = !S.ui.closed[k]; g.classList.toggle('shut', S.ui.closed[k]); save(null); };
-    });
-    root.querySelectorAll('.tabs button[data-tab]').forEach(b => b.onclick = () => {
-      S.ui.tab = b.dataset.tab; save(null); showTab(b.dataset.tab); placePanel();
+    root.querySelectorAll('.tabs button[data-page]').forEach(b => b.onclick = () => {
+      const pg = NAV_PAGES.find(x => x[0] === b.dataset.page), t = (S.ui.sub && S.ui.sub[pg[0]]) || pg[3][0];   // the tab you were last on
+      S.ui.tab = t; save(null); showTab(t); placePanel();
     });
 
     /* ---- wallpaper tab ---- */
@@ -8155,7 +8184,7 @@
       $('#gFastSt').textContent = txt + (ms && f.state !== 'off' ? ` · ${ms}` : '');
       $('#gFastSt').className = 'oco-st ' + (f.state === 'fast' || f.state === 'idle' ? 'ok' : f.state === 'off' ? '' : 'warn');
     }
-    setInterval(() => { if (panel.classList.contains('open') && S.ui.tab === 'extras') { if (!S.extras.fastMs) fastTick(); renderFast(); } }, 1000);
+    setInterval(() => { if (panel.classList.contains('open') && S.ui.tab === 'trading') { if (!S.extras.fastMs) fastTick(); renderFast(); } }, 1000);
     $('#gGlass').onchange = e => { S.ui.glass = e.target.checked; save(null); buildUI.applyBackdrop(); };
     $('#gDim').oninput = e => { S.ui.glassDim = +e.target.value; $('#gDimVal').textContent = e.target.value + '%'; buildUI.applyBackdrop(); };
     $('#gDim').onchange = () => save(null);
