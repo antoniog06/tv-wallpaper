@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.29
+// @version      3.34.30
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.29';
+  const VERSION = '3.34.30';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -91,7 +91,7 @@
       sizeMode: 'usd', sizeRisk: 200, sizePct: 1, sizeStop: 20, sizeUnit: 'ticks', sizeSym: '', sizeStopMode: 'auto', sizeAtr: 1, sizeView: 'simple', simplePts: 0, simpleManual: false },
     prop: { on: false, start: 50000, dd: 2500, ddType: 'eod', stopAtStart: true, daily: 0, target: 3000, maxQty: 0, lockNear: 0, enforce: true, consistency: 0, planDays: 0, bestDay: 0, consLock: false, stopOffset: 0, preset: '' },
     news: { on: true, mins: 15, medium: false, sound: true, around: 2 },
-    extras: { allOff: false, hideAds: true, streamer: false, streamerChart: true, streamerTicks: false, hideQty: false, oco: false, fastMs: 0, buyColor: '', sellColor: '', eod: 'traded', eodClose: '17:00', streamerStyle: 'blur', brk: true, brkMode: 'ticks', brkRight: 300 },
+    extras: { allOff: false, hideAds: true, streamer: false, streamerChart: true, streamerTicks: false, hideQty: false, oco: false, fastMs: 0, buyColor: '', sellColor: '', eod: 'traded', eodClose: '17:00', streamerStyle: 'blur', brk: true, brkMode: 'ticks', brkRight: 300, paperTv: false },
     ind: { list: [], paused: false },
     draw: { on: true, useTv: true, bar: true, barPos: null, last: {}, templates: {}, hideAll: false, hiddenSyms: [], customColors: [], magnet: false, magnetMode: 'weak' },
     sounds: {
@@ -4264,7 +4264,7 @@
   const symRoot = s => String(s || '').split(':').pop().replace(/\d!$/, '').replace(/[FGHJKMNQUVXZ]\d{1,4}$/, '').toUpperCase();
   async function brkPoll() {
     if (brk.busy) return;
-    const b = S.extras.brk && !S.extras.allOff ? currentBroker() : null;
+    const b = (S.extras.brk || S.extras.paperTv) && !S.extras.allOff ? currentBroker() : null;
     let connected = false;
     try { connected = !!(b && (typeof b.isConnected !== 'function' || b.isConnected())); } catch (e) {}
     if (!connected) { brk.positions = []; brk.orders = []; brkKick(); return; }
@@ -4298,7 +4298,7 @@
       const long = p.side !== -1;
       for (const o of brk.orders) {
         if (symRoot(o.symbol) !== root) continue;
-        if (o.parentId) continue;                           // real brackets: TradingView already shows these
+        if (o.parentId && !ptvOn()) continue;               // real brackets: TradingView already shows these (unless they're drawn the Tradovate way)
         if ((o.side === -1) !== long) continue;             // only orders that would close the position
         const price = o.type === 1 ? o.limitPrice : o.stopPrice;
         if (!isFinite(price)) continue;
@@ -4314,6 +4314,75 @@
     }
     return out;
   }
+  /* =========================================================
+   * Paper Trading brackets drawn like Tradovate's. On Paper Trading, TradingView shows your take-profit and stop
+   * as bracket tags (orange / teal, with ticks). On Tradovate the same orders are plain "Buy stop" / "Sell limit"
+   * lines in TradingView's buy / sell order colors. With this on, Wick hands TradingView's own order lines the
+   * Tradovate text and colors. Looks only: your paper orders, their prices and dragging them don't change.
+   * ======================================================= */
+  const PTV_SET = ['setText', 'setLineColor', 'setBodyBorderColor', 'setBodyTextColor', 'setBodyTextPositiveColor', 'setBodyTextNegativeColor',
+    'setBodyTextNeutralColor', 'setQuantityBorderColor', 'setQuantityTextColor', 'setCancelButtonBorderColor', 'setCancelButtonIconColor',
+    'setLineBuyColor', 'setLineSellColor', 'setBodyBorderBuyColor', 'setBodyBorderSellColor', 'setQuantityBorderBuyColor', 'setQuantityBorderSellColor'];
+  const PTV_BUY = '#2962FF', PTV_SELL = '#F23645';           // TradingView's own buy / sell order colors (what Tradovate's lines use)
+  const ptv = { lines: new Set() };
+  function ptvOn() { return !!(S.extras.paperTv && !S.extras.allOff && onPaper()); }
+  function ptvSources() {
+    try {
+      const m = window.TradingViewApi._activeChartWidgetWV.value()._chartWidget.model(), mm = m && typeof m.dataSources === 'function' ? m : m.model();
+      const out = new Set(mm.dataSources ? mm.dataSources() : []);
+      try { for (const pn of mm.panes()) for (const ds of pn.dataSources()) out.add(ds); } catch (e) {}
+      return [...out].filter(ds => ds && /^LineToolOrder$/.test(String(ds.toolname || (ds.constructor && ds.constructor.name) || '')));
+    } catch (e) { return []; }
+  }
+  function ptvPrice(ds) {
+    try { if (typeof ds.points === 'function') { const p = ds.points(); if (p && p[0] && isFinite(p[0].price)) return +p[0].price; } } catch (e) {}
+    try { if (typeof ds.getPrice === 'function') return +ds.getPrice(); } catch (e) {}
+    try { return +ds.properties().childs().price.value(); } catch (e) { return NaN; }
+  }
+  // what the Tradovate line says for this order
+  function ptvLook(o) {
+    const col = o.side === -1 ? PTV_SELL : PTV_BUY;
+    const kind = o.type === 1 ? 'limit' : o.type === 3 ? 'stop' : o.type === 4 ? 'stop limit' : 'order';
+    return { text: `${o.side === -1 ? 'Sell' : 'Buy'} ${kind}`, col };
+  }
+  // put our setters in front of the line's own (once per line): TradingView keeps calling them on every update
+  function ptvPatch(ds) {
+    if (ds.__wickPtv) return ds.__wickPtv;
+    const st = { orig: {}, asked: {}, look: null };
+    for (const k of PTV_SET) {
+      if (typeof ds[k] !== 'function') continue;
+      const f = ds[k]; st.orig[k] = f;
+      // what TradingView last asked for, so it can be put back
+      try { const g = ds['get' + k.slice(3)]; if (typeof g === 'function') st.asked[k] = [g.call(ds)]; } catch (e) {}
+      ds[k] = function (...a) { st.asked[k] = a; return st.look ? f.apply(this, [k === 'setText' ? st.look.text : st.look.col]) : f.apply(this, a); };
+    }
+    ds.__wickPtv = st; return st;
+  }
+  function ptvApply(ds, look) {
+    const st = ptvPatch(ds);
+    if (st.look && st.look.text === look.text && st.look.col === look.col) return;
+    st.look = look;
+    for (const k of Object.keys(st.orig)) try { st.orig[k].call(ds, k === 'setText' ? look.text : look.col); } catch (e) {}
+    ptv.lines.add(ds);
+  }
+  function ptvRestore(ds) {
+    const st = ds.__wickPtv; if (!st || !st.look) return;
+    st.look = null;
+    for (const k of Object.keys(st.orig)) if (st.asked[k]) try { st.orig[k].apply(ds, st.asked[k]); } catch (e) {}
+    ptv.lines.delete(ds);
+  }
+  function ptvTick() {
+    if (!ptvOn()) { if (ptv.lines.size) { for (const ds of [...ptv.lines]) ptvRestore(ds); } return; }
+    const brackets = brk.orders.filter(o => o.parentId);
+    const seen = new Set();
+    for (const ds of ptvSources()) {
+      const px = ptvPrice(ds); if (!isFinite(px)) continue;
+      const o = brackets.find(b => { const pr = b.type === 1 ? b.limitPrice : b.stopPrice; const tk = +((brk.sym[b.symbol] || {}).minTick) || Math.abs(pr) * 1e-6 || 1e-6; return isFinite(pr) && Math.abs(pr - px) < tk / 2; });
+      if (o) { ptvApply(ds, ptvLook(o)); seen.add(ds); }
+    }
+    for (const ds of [...ptv.lines]) if (!seen.has(ds)) ptvRestore(ds);
+  }
+  setInterval(ptvTick, 250);
   function brkKick() { brk.sig = ''; if (!brk.loop) { brk.loop = true; requestAnimationFrame(brkFrame); } }
   function brkFrame() {
     const labels = S.extras.brk && !S.extras.allOff ? brkLabels() : [];
@@ -6580,6 +6649,7 @@
         <div class="item"><div class="txt"><small id="ocoStatus" class="oco-st">Off</small></div></div>
         <div class="sub" id="ocoLog" hidden></div>`)}
       <div class="card">
+        ${item('Paper Trading looks like Tradovate', 'Paper take-profit / stop lines drawn as plain "Buy stop" / "Sell limit" orders, like on Tradovate.', '<input type="checkbox" id="xPaperTv">', 'On Paper Trading, TradingView shows your take-profit and stop as bracket tags (orange and teal, with ticks). On Tradovate the same orders are plain order lines in TradingView\'s buy / sell colors. This draws Paper Trading\'s the Tradovate way, so practice looks like the real thing; Wick\'s win / lose labels show on them too. Looks only: your paper orders don\'t change, and you can still drag or cancel them.')}
         ${item('Show win / lose on TP & SL orders', 'For Tradovate-style brackets.', '<input type="checkbox" id="xBrk">')}
         ${item('Show as', '', '<select id="xBrkMode"><option value="ticks">Ticks</option><option value="money">Money</option><option value="both">Ticks + money</option></select>')}
         ${item('Distance from right edge', 'Slide labels so they sit next to your order labels.', '<input type="number" id="xBrkRight" min="0" max="800" step="10">')}
@@ -7469,6 +7539,7 @@
       lg.innerHTML = ocoLog.map(x => `<div class="hint">${new Date(x.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · ${x.text}</div>`).join('');
     }
     setInterval(() => { if (panel.classList.contains('open') && S.ui.tab === 'trading') renderOco(); }, 700);
+    $('#xPaperTv').onchange = e => { S.extras.paperTv = e.target.checked; save('extras'); brkPoll(); ptvTick(); brkKick(); };
     $('#xBrkMode').onchange = e => { S.extras.brkMode = e.target.value; save('extras'); brkKick(); };
     $('#xBrkRight').onchange = e => {
       const v = Math.min(800, Math.max(0, parseInt(e.target.value, 10) || 0));
@@ -7477,6 +7548,7 @@
     function renderStreamUI() {
       $('#xBrk').checked = S.extras.brk !== false; $('#xOco').checked = !!S.extras.oco; renderOco();
       $('#xBrkMode').value = S.extras.brkMode || 'ticks';
+      $('#xPaperTv').checked = !!S.extras.paperTv;
       $('#xBrkRight').value = S.extras.brkRight ?? 300;
       $('#xStream').checked = !!S.extras.streamer;
       $('#xStreamChart').checked = S.extras.streamerChart !== false;
