@@ -1,7 +1,8 @@
 // Wick app: runs in the tray, opens the TradingView desktop app with Wick loaded, and keeps one
 // journal, one set of settings and one lockout for Chrome and the desktop app.
 'use strict';
-const { app, BrowserWindow, Tray, Menu, dialog, shell, Notification, nativeImage, net, screen, powerMonitor } = require('electron');
+const { app, BrowserWindow, Tray, Menu, dialog, shell, Notification, nativeImage, net, screen, powerMonitor, safeStorage } = require('electron');
+const { createNotionSync } = require('./src/notion');
 const fs = require('fs');
 const path = require('path');
 const { Store } = require('./src/store');
@@ -24,6 +25,7 @@ function log(m) {
 process.on('uncaughtException', e => log('crash: ' + (e && e.stack || e)));
 
 const store = new Store(dataDir);
+let notion = null, notionMsg = '';
 store.log = log;
 const savePrefs = () => store.write('app.json', store.prefs);
 const script = scriptManager({ bundled: path.join(__dirname, 'wick.user.js'), cacheFile: path.join(userDir, 'wick.user.js'), fetch: (u, o) => net.fetch(u, o), log });
@@ -205,12 +207,13 @@ app.on('before-quit', () => { quitting = true; try { store.flush(); } catch (e) 
 
 app.whenReady().then(async () => {
   log(`Wick ${app.getVersion()} starting (script v${script.version()})`);
+  notion = createNotionSync({ store, dataDir, log, safeStorage });
   try {
     server = await startServer({
       store, script, log,
       homeHtml: () => fs.readFileSync(path.join(__dirname, 'home.html'), 'utf8'),
       hooks: {
-        status: () => ({ appVersion: app.getVersion(), scriptVersion: script.version(), tv: { ...tv.state }, update: { ...update }, prefs: { tvOnStart: !!store.prefs.tvOnStart, tvWatch: store.prefs.tvWatch !== false, login: !!store.prefs.login }, dataDir }),
+        status: () => ({ notion: notion ? { ...notion.status(), msg: notionMsg } : null, appVersion: app.getVersion(), scriptVersion: script.version(), tv: { ...tv.state }, update: { ...update }, prefs: { tvOnStart: !!store.prefs.tvOnStart, tvWatch: store.prefs.tvWatch !== false, login: !!store.prefs.login }, dataDir }),
         // Alt+Shift+W in TradingView (or an older Wick's dock request) brings the Wick window forward
         // TradingView's economic calendar for the Wick app window (the page itself isn't on tradingview.com)
         news: async search => {
@@ -242,6 +245,12 @@ app.whenReady().then(async () => {
           if (m.name === 'checkUpdate') return checkUpdate();
           if (m.name === 'installUpdate') return installUpdate();
           if (m.name === 'openData') return shell.openPath(dataDir);
+          // Notion: the key is typed by you in the Wick window and stored encrypted by Windows
+          if (m.name === 'notionConnect') notionMsg = ''; return notion.connect(m).catch(e => { notionMsg = e.message; });
+          if (m.name === 'notionUseOld') notionMsg = ''; return notion.useOld(m).catch(e => { notionMsg = e.message; });
+          if (m.name === 'notionSync') return notion.sync('button');
+          if (m.name === 'notionAccount') return notion.setAccount(String(m.account || 'Live'));
+          if (m.name === 'notionDisconnect') return notion.disconnect();
         }
       }
     });

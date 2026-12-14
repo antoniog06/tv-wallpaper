@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.28
+// @version      3.34.29
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.28';
+  const VERSION = '3.34.29';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -1150,6 +1150,8 @@
       entryQty: 0, entryValue: 0, exitQty: 0, exitValue: 0, points: 0, commission: 0, pointValue: f.pointValue,
       openTime: f.time, fills: [], video: false, backfilled: false, broker: ctx.broker, tf: ctx.tf };
   }
+  // the broker account the trade was on (e.g. MFFUSFBLDR…), for the journal and Notion
+  function tradeAcctName() { try { const p = S.prop || {}, id = p.curAcct || p.lastAcct; return (id && p.acctNames && p.acctNames[id]) || ''; } catch (e) { return ''; } }
   async function finishTrade(t) {
     const info = await recTick(t.symbol);
     const pv = t.pointValue || (+info.pipValue && +info.pipSize ? +info.pipValue / +info.pipSize : 0);
@@ -1162,7 +1164,7 @@
       gross: pv ? t.points * pv : null, commission: t.commission,
       net: pv ? t.points * pv - t.commission : null, currency: info.currency || 'USD',
       stop: t.stop ?? null, risk: t.stop != null && pv ? Math.abs(entry - t.stop) * pv * (t.maxQty || 1) : null,
-      fills: t.fills, backfilled: t.backfilled, adopted: !!t.adopted, broker: t.broker || '', tf: t.tf || '', pointValue: pv || null, videoId: t.video && !pendingNoVideo.has(t.id) ? 'v_' + t.id : null
+      fills: t.fills, backfilled: t.backfilled, adopted: !!t.adopted, broker: t.broker || '', tf: t.tf || '', acct: tradeAcctName(), pointValue: pv || null, videoId: t.video && !pendingNoVideo.has(t.id) ? 'v_' + t.id : null
     };
     await DB.tradePut(rec);
     return rec;
@@ -5869,6 +5871,8 @@
   .offnote small b { color: var(--text); }
   .offnote small { color: var(--muted); font-size: 12px; }
   .subtabs[hidden] { display: none; }
+  .nz-steps { margin: 6px 0 2px; padding-left: 18px; line-height: 1.55; } .nz-steps li { margin: 1px 0; }
+  #nzCard input[type=password], #nzCard input[type=text] { padding: 7px 9px; }
   .subtabs button { border: 1px solid var(--line2); background: var(--card); color: var(--text); font: inherit; font-size: 12.5px; padding: 5px 12px; border-radius: 999px; cursor: pointer; opacity: .85; display: flex; align-items: center; gap: 6px; }
   .subtabs button:hover { opacity: 1; }
   .subtabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; opacity: 1; font-weight: 600; }
@@ -5915,6 +5919,7 @@
   .panel:not(.home) .homeonly { display: none; }
   .panel.home .linkopt, .panel.home .notapp, .panel.hosted .linkopt { display: none; }
   .panel.linked .notapp { display: none; }
+  .panel.home .nothome { display: none; }
   section[data-tab="app"] .item > .btn { flex: none; min-width: 132px; }
   #aDot { width: 10px; height: 10px; border-radius: 50%; background: var(--line2); flex: none; }
   #aDot.on { background: var(--good); box-shadow: 0 0 0 4px rgba(34,195,154,.18); }
@@ -6465,6 +6470,29 @@
           <div class="row"><button class="btn slim" id="fRestore">Restore trades from folder</button><span class="hint" id="fStore" style="flex:1;text-align:right"></span></div>
           <div class="msg" id="fMsg"></div>
         </div>`)}`)}
+      <div class="card pg homeonly" id="nzCard">
+        <div class="pg-h">Notion journal</div>
+        <div class="dep" id="nzOff">
+          <div class="sub">
+            <div class="hint">Every trade goes to your Notion Trades database by itself, with its chart video when it fits your Notion plan. Trades already in your Notion journal (same ticker and entry minute) are skipped.</div>
+            <div class="row" id="nzOldRow" style="display:none"><span class="hint" style="flex:1"><b>Found the Notion sync you set up before.</b> Use the same key and database.</span><button class="btn primary slim" id="nzOld">Use it</button></div>
+            <ol class="hint nz-steps"><li>Open <b>notion.so/profile/integrations</b> → <b>New integration</b> → copy its <b>Internal Integration Secret</b>.</li><li>In Notion, open your Trades database → <b>…</b> (top right) → <b>Connections</b> → add that integration.</li><li>Paste the secret and the database link below.</li></ol>
+            <div class="row"><input type="password" id="nzKey" placeholder="Integration secret (ntn_…)" autocomplete="new-password" spellcheck="false" style="flex:1"></div>
+            <div class="row"><input type="text" id="nzLink" placeholder="Link to your Trades database" autocomplete="off" spellcheck="false" style="flex:1"></div>
+            <div class="row"><select id="nzAcctNew" title="Account, for trades that aren't Paper Trading"><option value="Prop / Funded">Prop / Funded</option><option value="Live">Live</option></select>
+              <select id="nzFrom" style="flex:1"><option value="all">Send every trade Wick has recorded</option><option value="month">Send this month's trades</option><option value="today">Send today's trades</option><option value="now">Only new trades from now on</option></select>
+              <button class="btn primary" id="nzGo">Connect</button></div>
+            <div class="msg" id="nzMsg"></div>
+            <div class="hint">Your secret is stored on this PC, encrypted with your Windows login, and only sent to Notion.</div>
+          </div>
+        </div>
+        <div class="dep" id="nzOn" hidden>
+          <div class="item"><div class="txt"><b id="nzState">Connected</b><small id="nzSub"></small></div><div class="row" style="flex:none"><button class="btn slim" id="nzSync">Sync now</button><button class="btn slim" id="nzOff2">Disconnect</button></div></div>
+          ${item('Account', "For trades that aren't Paper Trading (those say Paper).", '<select id="nzAcct"><option value="Prop / Funded">Prop / Funded</option><option value="Live">Live</option></select>')}
+          <div class="sub" id="nzMsg2Box" style="display:none"><div class="msg" id="nzMsg2"></div></div>
+        </div>
+      </div>
+      <div class="card pg nothome"><div class="pg-h">Notion journal</div><div class="sub"><div class="hint">Connect Notion in the <b>Wick app</b> window (Home → Trades): it sends every trade from Chrome and the TradingView app.</div></div></div>
       <div class="row"><button class="btn" id="rCsv">⬇ Export CSV (Excel)</button><button class="btn" id="rClear">Clear journal</button></div>
       ${how('How recording works', `Keeps recording when TradingView is in a background tab or minimized, and catches up on trades made while it was closed, including trades placed on your broker's own app. In Chrome, add tradingview.com to Settings → Performance → Memory Saver → "Always keep these sites active".`)}
       <div class="player" id="rPlayer" hidden><div class="pbox"><div class="row between"><b id="rPTitle"></b><button class="x" id="rPClose">×</button></div><div class="hint pmsg" id="rPMsg" hidden></div><video id="rVideoEl" controls playsinline></video><div class="row"><a class="btn" id="rPDown" download>⬇ Download video</a></div></div></div>
@@ -8275,6 +8303,35 @@
       $('#aUpdDl').hidden = up.state !== 'error';   // updating failed: the installer is one click away
       if (st.dataDir) $('#aData').textContent = 'Trades, videos and settings live on this PC: ' + st.dataDir;
     }
+    // Notion journal (Wick app window only): the app sends the trades; this shows its state
+    function renderNotion() {
+      if (!WICK_HOME) return;
+      const n = (bridge.status || {}).notion;
+      if (!n) { $('#nzCard').hidden = true; return; }
+      $('#nzCard').hidden = false;
+      $('#nzOff').hidden = !!n.connected; $('#nzOn').hidden = !n.connected;
+      $('#nzOldRow').style.display = n.oldFound && !n.connected ? '' : 'none';
+      $('#nzMsg').textContent = n.msg || ''; $('#nzMsg2').textContent = n.error || n.note || ''; $('#nzMsg2Box').style.display = n.error || n.note ? '' : 'none';
+      if (!n.connected) return;
+      const ago = n.lastRun ? Math.max(0, Math.round((Date.now() - n.lastRun) / 60000)) : null;
+      $('#nzState').textContent = `Connected to "${n.db || 'Trades'}"`;
+      $('#nzSub').textContent = n.busy ? 'Sending…' : `${n.sent} trade${n.sent === 1 ? '' : 's'} sent${n.skipped ? ` · ${n.skipped} already in Notion` : ''}${n.pending ? ` · ${n.pending} waiting` : ''}${ago != null ? ` · checked ${ago ? ago + ' min ago' : 'just now'}` : ''}`;
+      const a = $('#nzAcct'); if (root.activeElement !== a) a.value = n.account || 'Live';
+    }
+    if (WICK_HOME) {
+      const appCmd2 = (name, extra) => bridgeSend({ t: 'cmd', name, ...extra });
+      $('#nzGo').onclick = () => {
+        const key = $('#nzKey').value.trim(), link = $('#nzLink').value.trim();
+        if (!key || !link) { $('#nzMsg').textContent = 'Paste both the secret and the database link.'; return; }
+        appCmd2('notionConnect', { token: key, link, account: $('#nzAcctNew').value, from: $('#nzFrom').value });
+        $('#nzKey').value = ''; $('#nzMsg').textContent = 'Connecting…';
+      };
+      $('#nzOld').onclick = () => { appCmd2('notionUseOld', { from: $('#nzFrom').value }); $('#nzMsg').textContent = 'Connecting…'; };
+      $('#nzSync').onclick = () => appCmd2('notionSync');
+      $('#nzAcct').onchange = e => appCmd2('notionAccount', { account: e.target.value });
+      $('#nzOff2').onclick = () => { if ($('#nzOff2').dataset.sure) { delete $('#nzOff2').dataset.sure; $('#nzOff2').textContent = 'Disconnect'; appCmd2('notionDisconnect'); } else { $('#nzOff2').dataset.sure = 1; $('#nzOff2').textContent = 'Click again to disconnect'; setTimeout(() => { delete $('#nzOff2').dataset.sure; $('#nzOff2').textContent = 'Disconnect'; }, 4000); } };
+      setInterval(() => { if (panel.classList.contains('open') && S.ui.tab === 'journal') renderNotion(); }, 1500);
+    }
     let lastLay = '';
     function renderDrawPage() {
       $('#dOn').checked = !!S.draw.on; $('#dUseTv').checked = !!S.draw.useTv; $('#dBar').checked = !!S.draw.bar;
@@ -8353,6 +8410,7 @@
     };
     buildUI.onAppStatus = () => {
       if (panel.classList.contains('open') && S.ui.tab === 'app') renderAppPage();
+      if (panel.classList.contains('open') && S.ui.tab === 'journal') renderNotion();
       renderStatus();
       const lay = JSON.stringify((bridge.status && bridge.status.layout) || null);
       if (WICK_HOME && lay !== lastLay) {

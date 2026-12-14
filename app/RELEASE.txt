@@ -1,11 +1,9 @@
-Wick 1.8.28 — a simpler Wick: 6 pages instead of 15.
+Wick 1.8.29 — your trades go to Notion by themselves.
 
-Related pages are now one page with tabs along the top. Every setting is still there; only where it lives changed.
-- Home: Overview · Trades (the end-of-day summary is on Overview)
-- Risk: Limits · Prop · News
-- Orders: Size · Brackets · Sounds (faster order updates are on Brackets)
-- Chart: Wallpaper · Candles · Streamer (Buy / Sell button colors are on Candles)
-- Tools: Drawings · Indicators
-- Settings: General · Wick app · Shortcuts
-
-Each page remembers the tab you were last on. A tab whose main switch is off says what it does and where the switch is, instead of showing a blank page.
+Home → Trades → Notion journal (in the Wick app window): paste your Notion integration secret and the link to your Trades database once. From then on, every trade Wick records (in Chrome or the TradingView app) is added to your Trades database within a minute, with its chart video when it fits your Notion plan.
+- Pick what to send: every trade Wick has recorded, this month's, today's, or only new trades.
+- Trades already in your Notion journal (same ticker and entry minute) are skipped, so nothing is entered twice.
+- Paper Trading trades are marked Paper; the others use the account you pick (Prop / Funded or Live). The broker account name (e.g. MFFUSFBLDR…) fills an "Account Name" column if your database has one.
+- Only columns your database has are filled; formulas like P&L are left to Notion.
+- Your secret is stored encrypted with your Windows login and only sent to Notion.
+- If you set up the older Notion sync script before, Wick can use that setup ("Use it"), skips the trades it already sent, and switches off its 5-minute task so trades aren't sent twice.
