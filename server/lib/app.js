@@ -69,7 +69,8 @@ function createApp({ store, env, fetchFn, now }) {
     await store.sadd('tsess:' + t.id, h);
     return tok;
   }
-  async function endSessions(tid) { for (const h of await store.smembers('tsess:' + tid)) { await store.del('session:' + h); await store.srem('tsess:' + tid, h); } }
+  // removing a tester: their passes stop working, and Wick is told why (marker kept 30 days)
+  async function endSessions(tid) { for (const h of await store.smembers('tsess:' + tid)) { await store.set('session:' + h, { removed: true }, 30 * DAY); await store.srem('tsess:' + tid, h); } }
   async function discordUser(code) {
     const form = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: BASE + '/auth/discord/callback', client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET });
     const tr = await f(DISCORD + '/api/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
@@ -165,6 +166,7 @@ function createApp({ store, env, fetchFn, now }) {
       if (await limited('check:' + sha(tok).slice(0, 16), 200, 600)) return tooMany();
       const s = await store.get('session:' + sha(tok));
       if (!s) return json(401, { ok: false, status: 'signed-out' });
+      if (s.removed) return json(403, { ok: false, status: 'removed' });
       const t = await store.get('tester:' + s.tid);
       if (!t || !t.active) return json(403, { ok: false, status: 'removed' });
       const v = String((req.body || {}).version || ''), cfg = (await store.get('config')) || {};
@@ -252,7 +254,7 @@ function createApp({ store, env, fetchFn, now }) {
   return { handle };
 }
 
-const ADMIN_HTML = `<h1>Wick testers</h1><p>Add a tester by Discord username or email. Removing one turns their Wick off within a few minutes.</p>
+const ADMIN_HTML = `<h1>Wick testers</h1><p>Add a tester by Discord username or email. Removing one signs their Wick out within 5 minutes; from then on it stops loading into TradingView.</p>
 <div class="card"><input id="who" placeholder="Discord username or email" style="width:46%"> <input id="nm" placeholder="Name (optional)" style="width:26%"> <button class="pri" id="add">Add tester</button><div id="msg" class="bad" style="margin-top:8px"></div></div>
 <div class="card"><table><thead><tr><th>Name</th><th>Discord / email</th><th>Last seen</th><th>Version</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="card">Minimum Wick version: <input id="min" placeholder="e.g. 1.8.31" style="width:120px"> <button id="setmin">Save</button> <span style="color:#9aa0b0">Testers below it are asked to update.</span></div>

@@ -116,7 +116,7 @@ const check = (tok, version = '1.8.32') => req('POST', '/api/check', { headers: 
 
   // remove Carl: his Wick turns off
   assert.strictEqual(J(await req('POST', '/admin/api/remove', { headers: AH, body: { id: carlRow.id } })).ok, true);
-  assert.strictEqual((await check(carl.token)).status, 401); ok('removed tester signed out');
+  assert.strictEqual((await check(carl.token)).status, 403); assert.strictEqual(J(await check(carl.token)).status, 'removed'); ok('removed tester told they were removed');
   sent.length = 0; await req('POST', '/auth/email/start', { body: { email: 'carl@example.com' }, ip: '9.9.9.9' }); assert.strictEqual(sent.length, 0); ok('removed tester gets no code');
   const ownerRow = st.testers.find(t => t.owner);
   assert.strictEqual(J(await req('POST', '/admin/api/remove', { headers: AH, body: { id: ownerRow.id } })).ok, false); ok("owner can't be removed");
