@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.30
+// @version      3.34.31
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,7 +14,7 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.30';
+  const VERSION = '3.34.31';
   window.__tvwpLoaded = VERSION;
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
@@ -4345,8 +4345,11 @@
     const kind = o.type === 1 ? 'limit' : o.type === 3 ? 'stop' : o.type === 4 ? 'stop limit' : 'order';
     return { text: `${o.side === -1 ? 'Sell' : 'Buy'} ${kind}`, col };
   }
+  // the setters (setText, setLineColor, ...) live on the line's adapter, not on the chart source itself
+  function ptvTarget(ds) { try { const a = typeof ds.adapter === 'function' ? ds.adapter() : null; return a && typeof a.setText === 'function' ? a : ds; } catch (e) { return ds; } }
   // put our setters in front of the line's own (once per line): TradingView keeps calling them on every update
-  function ptvPatch(ds) {
+  function ptvPatch(src) {
+    const ds = ptvTarget(src);
     if (ds.__wickPtv) return ds.__wickPtv;
     const st = { orig: {}, asked: {}, look: null };
     for (const k of PTV_SET) {
@@ -4358,18 +4361,18 @@
     }
     ds.__wickPtv = st; return st;
   }
-  function ptvApply(ds, look) {
-    const st = ptvPatch(ds);
+  function ptvApply(src, look) {
+    const st = ptvPatch(src), ds = ptvTarget(src);
     if (st.look && st.look.text === look.text && st.look.col === look.col) return;
     st.look = look;
     for (const k of Object.keys(st.orig)) try { st.orig[k].call(ds, k === 'setText' ? look.text : look.col); } catch (e) {}
-    ptv.lines.add(ds);
+    ptv.lines.add(src);
   }
-  function ptvRestore(ds) {
-    const st = ds.__wickPtv; if (!st || !st.look) return;
+  function ptvRestore(src) {
+    const ds = ptvTarget(src), st = ds.__wickPtv; if (!st || !st.look) { ptv.lines.delete(src); return; }
     st.look = null;
     for (const k of Object.keys(st.orig)) if (st.asked[k]) try { st.orig[k].apply(ds, st.asked[k]); } catch (e) {}
-    ptv.lines.delete(ds);
+    ptv.lines.delete(src);
   }
   function ptvTick() {
     if (!ptvOn()) { if (ptv.lines.size) { for (const ds of [...ptv.lines]) ptvRestore(ds); } return; }

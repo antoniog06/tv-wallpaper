@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const REL = 'https://github.com/antoniog06/tv-wallpaper/releases/latest/download/';
 // Public half of the release signing key. Only the release build has the private half.
 const PUBLIC_KEY = process.env.WICK_TEST_PUBKEY || `-----BEGIN PUBLIC KEY-----
-REPLACE_WITH_RELEASE_PUBLIC_KEY
+MCowBQYDK2VwAyEA1GYbr60jpvIH9ypOupm0aQlaRqFarQ34lq9MzAxsNLQ=
 -----END PUBLIC KEY-----`;
 const verOf = code => { const m = /@version\s+([\d.]+)/.exec(code || ''); return m ? m[1] : '0'; };
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 4; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
