@@ -1,0 +1,8 @@
+{
+  "name": "wick-server",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Wick tester sign-in server (Vercel)",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node test/run.js" }
+}
