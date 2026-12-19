@@ -63,7 +63,7 @@ function openLink(target, onReady, log) {
   return link;
 }
 
-function tradingView({ prefs, savePrefs, script, log, attach }) {
+function tradingView({ prefs, savePrefs, script, log, attach, canInject }) {
   const st = { found: false, running: false, linked: false, charts: 0, path: prefs.tvPath || '' };
   const injected = new Map();   // target id -> script version
   const links = new Map();      // target id -> link
@@ -95,6 +95,9 @@ function tradingView({ prefs, savePrefs, script, log, attach }) {
     const pages = list.filter(t => t.type === 'page' && PAGE_RE.test(t.url || '') && t.webSocketDebuggerUrl);
     st.charts = pages.filter(t => /\/chart/i.test(t.url)).length;
     for (const [id, l] of links) if (!pages.some(t => t.id === id) || l.readyState === 3) { l.close(); links.delete(id); }
+    // signed out: TradingView runs normally without Wick (nothing already open is touched)
+    if (canInject && !canInject()) { st.blocked = true; return; }
+    st.blocked = false;
     for (const t of pages) {
       if (!links.has(t.id) && attach) {
         // the link first, so it's there when Wick starts in the page
