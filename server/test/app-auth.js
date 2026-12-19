@@ -11,7 +11,7 @@ const extFetch = async (url, opt) => { const ok = j => ({ ok: true, status: 200,
   if (url.endsWith('/api/users/@me')) return ok(discordUsers[opt.headers.Authorization.replace('Bearer at-', '')]);
   if (url.endsWith('/emails')) { sent.push(JSON.parse(opt.body)); return ok({}); } };
 const store = memoryStore();
-const srv = createApp({ store, env: { PUBLIC_URL: 'https://wick.test', OWNER_DISCORD: 'tonyg', DISCORD_CLIENT_ID: 'c', DISCORD_CLIENT_SECRET: 's', RESEND_API_KEY: 'r' }, fetchFn: extFetch });
+let skew = 0; const srv = createApp({ store, now: () => Date.now() + skew, env: { PUBLIC_URL: 'https://wick.test', OWNER_DISCORD: 'tonyg', DISCORD_CLIENT_ID: 'c', DISCORD_CLIENT_SECRET: 's', RESEND_API_KEY: 'r' }, fetchFn: extFetch });
 let offline = false;
 // the app's fetch goes straight into the server
 const appFetch = async (url, o) => { if (offline) throw new Error('getaddrinfo ENOTFOUND'); const u = new URL(url); const out = await srv.handle({ method: o.method, path: u.pathname, query: {}, headers: Object.fromEntries(Object.entries(o.headers || {}).map(([k, v]) => [k.toLowerCase(), v])), body: JSON.parse(o.body || '{}'), ip: '1.1.1.1' });
@@ -51,8 +51,8 @@ let n = 0; const ok = m => { n++; console.log('  ok', m); };
   a.stop(); a = mk(); assert.strictEqual(a.allowed(), false); ok('restart after 7 days offline: blocked');
   offline = false; await a.check(); assert.strictEqual(a.status().state, 'ok'); ok('back online: works again');
   // minimum version
-  await store.set('config', { minVersion: '1.9.0' }); await a.check(); assert.strictEqual(a.status().state, 'update'); assert.strictEqual(a.allowed(), false); ok('below minimum version: asks to update');
-  await store.set('config', {}); await a.check(); assert.strictEqual(a.allowed(), true);
+  await store.set('config', { minVersion: '1.9.0' }); skew += 61000; await a.check(); assert.strictEqual(a.status().state, 'update'); assert.strictEqual(a.allowed(), false); ok('below minimum version: asks to update');
+  await store.set('config', {}); skew += 61000; await a.check(); assert.strictEqual(a.allowed(), true);
   // removed
   const ana = await store.get('tester:ana'); ana.active = false; await store.set('tester:ana', ana);
   for (const h of await store.smembers('tsess:ana')) await store.set('session:' + h, { removed: true });

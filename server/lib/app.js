@@ -44,6 +44,8 @@ function createApp({ store, env, fetchFn, now }) {
   const owner = { discord: normDiscord(env.OWNER_DISCORD), email: normEmail(env.OWNER_EMAIL) };
 
   /* ---------- small helpers ---------- */
+  let cfgCache = null, cfgAt = 0;       // the minimum version, re-read at most once a minute
+  async function config() { if (!cfgCache || clock() - cfgAt > 60000) { cfgCache = (await store.get('config')) || {}; cfgAt = clock(); } return cfgCache; }
   async function limited(key, max, windowSec) { return (await store.incr('rl:' + key, windowSec)) > max; }
   const tooMany = () => json(429, { ok: false, error: 'Too many tries. Wait a few minutes and try again.' });
   async function testerBy(kind, value) { const id = value && await store.get(`idx:${kind}:${value}`); return id ? store.get('tester:' + id) : null; }
@@ -163,16 +165,16 @@ function createApp({ store, env, fetchFn, now }) {
     'POST /api/check': async req => {
       const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
       if (!/^[A-Za-z0-9_-]{43}$/.test(tok)) return json(401, { ok: false, status: 'signed-out' });
-      if (await limited('check:' + sha(tok).slice(0, 16), 200, 600)) return tooMany();
-      const s = await store.get('session:' + sha(tok));
+      const s = await store.get('session:' + sha(tok));      // (passes are 256-bit random: guessing isn't possible, so no rate-limit write here)
       if (!s) return json(401, { ok: false, status: 'signed-out' });
       if (s.removed) return json(403, { ok: false, status: 'removed' });
       const t = await store.get('tester:' + s.tid);
       if (!t || !t.active) return json(403, { ok: false, status: 'removed' });
-      const v = String((req.body || {}).version || ''), cfg = (await store.get('config')) || {};
-      const lastSeen = clock();
-      if (VER_RE.test(v) && (v !== t.version || lastSeen - (t.lastSeen || 0) > 300000)) { t.version = v; t.lastSeen = lastSeen; await store.set('tester:' + t.id, t); }
-      await store.set('session:' + sha(tok), s, SESSION_TTL);      // used = stays signed in
+      const v = String((req.body || {}).version || ''), cfg = await config();
+      const at = clock();
+      // writes kept rare so 20 testers fit the free database plan: last-seen every 30 min, session renewed once a day
+      if (VER_RE.test(v) && (v !== t.version || at - (t.lastSeen || 0) > 30 * 60000)) { t.version = v; t.lastSeen = at; await store.set('tester:' + t.id, t); }
+      if (at - (s.renewed || s.created || 0) > DAY * 1000) { s.renewed = at; await store.set('session:' + sha(tok), s, SESSION_TTL); }      // used = stays signed in
       return json(200, { ok: true, status: 'ok', name: t.name, owner: !!t.owner, minVersion: cfg.minVersion || '', update: !!(cfg.minVersion && VER_RE.test(v) && verLess(v, cfg.minVersion)) });
     },
     'POST /api/signout': async req => {
@@ -223,7 +225,7 @@ function createApp({ store, env, fetchFn, now }) {
       if (!await isAdmin(req, true)) return json(401, { ok: false });
       const v = String((req.body || {}).version || '').trim();
       if (v && !VER_RE.test(v)) return json(400, { ok: false, error: 'Use a version like 1.8.31.' });
-      const cfg = (await store.get('config')) || {}; cfg.minVersion = v; await store.set('config', cfg);
+      const cfg = (await store.get('config')) || {}; cfg.minVersion = v; await store.set('config', cfg); cfgCache = cfg; cfgAt = clock();
       return json(200, { ok: true });
     },
     'POST /admin/logout': async req => {
