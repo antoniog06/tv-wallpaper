@@ -26,6 +26,10 @@ jobs:
         run: npm ci
       - name: Build
         run: npx electron-builder --win --x64 --publish never
+      - name: Sign the Wick script
+        env:
+          WICK_SIGN_KEY: ${{ secrets.WICK_SIGN_KEY }}
+        run: node scripts/sign-script.js
       - name: Version
         id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> $env:GITHUB_OUTPUT
@@ -43,6 +47,8 @@ jobs:
             app/dist/Wick-Setup-*.exe
             app/dist/Wick-Setup-*.exe.blockmap
             app/dist/latest.yml
+            app/dist/wick.user.js
+            app/dist/wick.user.js.sig
           fail_on_unmatched_files: true
           make_latest: true
           overwrite_files: false
