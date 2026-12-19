@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 // The sign-in server. Empty = sign-in turned off (Wick works as before).
-const AUTH_URL = process.env.WICK_AUTH_URL != null ? process.env.WICK_AUTH_URL : '';
+const AUTH_URL = process.env.WICK_AUTH_URL != null ? process.env.WICK_AUTH_URL : 'https://wick-server.vercel.app';
 const GRACE = 7 * 86400e3;
 const CHECK_EVERY = 5 * 60e3;
 const b64u = b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
