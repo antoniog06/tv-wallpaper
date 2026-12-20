@@ -9,6 +9,7 @@ const { Store } = require('./src/store');
 const { startServer } = require('./src/server');
 const { scriptManager } = require('./src/script');
 const { tradingView } = require('./src/tv');
+const { createAuth } = require('./src/auth');
 
 app.setAppUserModelId('com.antoniog06.wick');
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -25,11 +26,12 @@ function log(m) {
 process.on('uncaughtException', e => log('crash: ' + (e && e.stack || e)));
 
 const store = new Store(dataDir);
-let notion = null, notionMsg = '';
+let notion = null, notionMsg = '', auth = null;
 store.log = log;
 const savePrefs = () => store.write('app.json', store.prefs);
 const script = scriptManager({ bundled: path.join(__dirname, 'wick.user.js'), cacheFile: path.join(userDir, 'wick.user.js'), fetch: (u, o) => net.fetch(u, o), log });
-const tv = tradingView({ prefs: store.prefs, savePrefs, script, log, attach: l => server && server.attach(l) });
+// Wick only loads into TradingView for signed-in testers (see src/auth.js)
+const tv = tradingView({ prefs: store.prefs, savePrefs, script, log, attach: l => server && server.attach(l), canInject: () => !auth || auth.allowed() });
 const icon = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png'));
 const update = { state: 'idle', version: '', pct: 0, error: '' };
 const newsCache = { at: 0, body: null };
@@ -79,6 +81,7 @@ function refreshTray() {
   const s = tv.state;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Wick', click: showWindow },
+    ...(auth && !auth.allowed() ? [{ label: 'Sign in to Wick…', click: showWindow }] : []),
     { label: s.linked ? 'Show TradingView' : 'Open TradingView with Wick', enabled: s.found || !s.path, click: () => openTradingView() },
     { type: 'separator' },
     { label: 'Start with Windows', type: 'checkbox', checked: !!store.prefs.login, click: i => setPref('login', i.checked) },
@@ -208,12 +211,14 @@ app.on('before-quit', () => { quitting = true; try { store.flush(); } catch (e) 
 app.whenReady().then(async () => {
   log(`Wick ${app.getVersion()} starting (script v${script.version()})`);
   notion = createNotionSync({ store, dataDir, log, safeStorage });
+  auth = createAuth({ userDir, safeStorage, log, version: app.getVersion(), fetchFn: (u, o) => net.fetch(u, o), openExternal: u => shell.openExternal(u),
+    onChange: () => { refreshTray(); server && server.status(true); if (auth.allowed()) tv.refresh().catch(() => {}); } });
   try {
     server = await startServer({
       store, script, log,
       homeHtml: () => fs.readFileSync(path.join(__dirname, 'home.html'), 'utf8'),
       hooks: {
-        status: () => ({ notion: notion ? { ...notion.status(), msg: notionMsg } : null, appVersion: app.getVersion(), scriptVersion: script.version(), tv: { ...tv.state }, update: { ...update }, prefs: { tvOnStart: !!store.prefs.tvOnStart, tvWatch: store.prefs.tvWatch !== false, login: !!store.prefs.login }, dataDir }),
+        status: () => ({ auth: auth ? auth.status() : null, notion: notion ? { ...notion.status(), msg: notionMsg } : null, appVersion: app.getVersion(), scriptVersion: script.version(), tv: { ...tv.state }, update: { ...update }, prefs: { tvOnStart: !!store.prefs.tvOnStart, tvWatch: store.prefs.tvWatch !== false, login: !!store.prefs.login }, dataDir }),
         // Alt+Shift+W in TradingView (or an older Wick's dock request) brings the Wick window forward
         // TradingView's economic calendar for the Wick app window (the page itself isn't on tradingview.com)
         news: async search => {
@@ -240,7 +245,14 @@ app.whenReady().then(async () => {
             if (win && process.platform === 'win32') try { win.setTitleBarOverlay(titleBar); } catch (e) {}
             return;
           }
-          if (m.name === 'openTv') return openTradingView();
+          // tester sign-in (Discord opens in your browser; the email code is typed in the Wick window)
+          if (m.name === 'authDiscord') return auth.startDiscord();
+          if (m.name === 'authEmail') return auth.emailStart(m.email);
+          if (m.name === 'authCode') return auth.emailVerify(m.code);
+          if (m.name === 'authCancel') return auth.cancel();
+          if (m.name === 'authRetry') return auth.check();
+          if (m.name === 'authSignOut') return auth.signOut();
+          if (m.name === 'openTv') { if (!auth.allowed()) { showWindow(); return; } return openTradingView(); }
           if (m.name === 'pref') return setPref(m.key, m.on);
           if (m.name === 'checkUpdate') return checkUpdate();
           if (m.name === 'installUpdate') return installUpdate();
@@ -259,6 +271,7 @@ app.whenReady().then(async () => {
     app.exit(1); return;
   }
   log('link ready at ' + server.url);
+  auth.start();
   buildTray();
   applyLogin();
   setupUpdater();

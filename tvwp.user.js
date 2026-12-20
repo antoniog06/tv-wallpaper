@@ -6709,6 +6709,7 @@
       <div class="card pg homeonly">
         <div class="pg-h">Wick</div>
         ${item('Start with Windows', 'Starts in the tray, so the journal and lockout are ready.', '<input type="checkbox" id="aLogin">')}
+        <div class="item" id="aAuthRow" hidden><div class="txt"><b id="aAuth">Tester sign-in</b><small id="aAuthSub"></small></div><button class="btn" id="aAuthOut">Sign out</button></div>
         <div class="item"><div class="txt"><b id="aUpd">Updates</b><small id="aUpdSub"></small></div><a class="btn" id="aUpdDl" hidden href="https://github.com/antoniog06/tv-wallpaper/releases/latest" target="_blank" rel="noopener">Download latest</a><button class="btn" id="aUpdBtn">Check now</button></div>
         <div class="item"><div class="txt"><b>Your data</b><small id="aData">Trades, videos and settings live on this PC.</small></div><button class="btn" id="aFolder">Open folder</button></div>
       </div>
@@ -8372,6 +8373,9 @@
       $('#aTvAuto').checked = !!(st.prefs && st.prefs.tvOnStart);
       $('#aTvWatch').checked = !(st.prefs && st.prefs.tvWatch === false);
       $('#aLogin').checked = !!(st.prefs && st.prefs.login);
+      { const au = st.auth; $('#aAuthRow').hidden = !(au && au.on && au.allowed);
+        if (au && au.on) { $('#aAuth').textContent = `Signed in as ${au.name || 'tester'}${au.owner ? ' (owner)' : ''}`;
+          $('#aAuthSub').textContent = au.state === 'grace' ? `Offline: Wick keeps working for ${Math.max(1, Math.round(au.graceLeft / 3600e3))} more hours without checking in.` : 'Wick checks your tester access every few minutes. Signing out stops Wick loading into TradingView.'; } }
       $('#aUpd').textContent = `Wick app ${st.appVersion ? 'v' + st.appVersion : ''} · script v${VERSION}`;
       $('#aUpdSub').textContent = up.note ? up.note : up.state === 'ready' ? `Version ${up.version} is ready. Restarting installs the newest version, even if you missed a few.` : up.state === 'downloading' ? `Downloading version ${up.version || ''}… ${up.pct ? Math.round(up.pct) + '%' : ''}` : up.state === 'checking' ? 'Checking…' : up.state === 'error' ? 'Couldn\'t check for updates: ' + (up.error || '') : up.state === 'none' ? 'You have the latest version.' : 'Updates install by themselves.';
       $('#aUpdBtn').textContent = up.state === 'ready' ? 'Restart to update' : 'Check now';
@@ -8504,6 +8508,7 @@
     $('#aTvAuto').onchange = e => appCmd('pref', { key: 'tvOnStart', on: e.target.checked });
     $('#aTvWatch').onchange = e => appCmd('pref', { key: 'tvWatch', on: e.target.checked });
     $('#aLogin').onchange = e => appCmd('pref', { key: 'login', on: e.target.checked });
+    $('#aAuthOut').onclick = () => { const b = $('#aAuthOut'); if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Sign out'; appCmd('authSignOut'); } else { b.dataset.sure = 1; b.textContent = 'Click again to sign out'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Sign out'; }, 4000); } };
     $('#aUpdBtn').onclick = () => appCmd((bridge.status && bridge.status.update && bridge.status.update.state) === 'ready' ? 'installUpdate' : 'checkUpdate');
     $('#aFolder').onclick = () => appCmd('openData');
     setInterval(() => { if (panel.classList.contains('open') && S.ui.tab === 'app') renderAppPage(); }, 1500);
@@ -8791,7 +8796,62 @@
     }
 
     else if (m.t === 'fixCandles') { if (!WICK_HOME) { fixNeutralCandles(); } }
-    else if (m.t === 'status') { bridge.status = m; buildUI.onAppStatus && buildUI.onAppStatus(); }
+    else if (m.t === 'status') { bridge.status = m; authGate(m.auth); buildUI.onAppStatus && buildUI.onAppStatus(); }
+  }
+  // Tester sign-in screen (Wick app window only). The app keeps the pass; this page only shows the state and sends clicks.
+  function authGate(a) {
+    if (!WICK_HOME) return;
+    let el = document.getElementById('wickAuth');
+    const show = !!(a && a.on && !a.allowed);
+    if (!show) { if (el) el.remove(); return; }
+    const send = (name, extra) => bridgeSend({ t: 'cmd', name, ...(extra || {}) });
+    if (!el) {
+      el = document.createElement('div'); el.id = 'wickAuth';
+      el.innerHTML = `<style>
+#wickAuth{position:fixed;inset:0;z-index:2147483647;background:#15171e;color:#e7e9ef;font:14px 'Segoe UI',system-ui,sans-serif;display:flex;align-items:center;justify-content:center;-webkit-app-region:drag}
+#wickAuth .box{width:360px;max-width:calc(100vw - 40px);background:#1c1f29;border:1px solid #2b3040;border-radius:14px;padding:26px 24px;-webkit-app-region:no-drag;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+#wickAuth h1{font-size:20px;margin:0 0 4px}#wickAuth p{color:#9aa0b0;margin:0 0 16px;line-height:1.45}
+#wickAuth button,#wickAuth input{font:inherit;width:100%;box-sizing:border-box;border-radius:9px;padding:10px 12px;border:1px solid #353b4c;background:#232734;color:#e7e9ef}
+#wickAuth button{cursor:pointer;margin-top:8px}#wickAuth button:disabled{opacity:.6;cursor:default}
+#wickAuth .dc{background:#5865F2;border-color:#5865F2;color:#fff;font-weight:600}#wickAuth .pri{background:#5b6cff;border-color:#5b6cff;color:#fff}
+#wickAuth .or{display:flex;align-items:center;gap:10px;color:#6b7183;font-size:12px;margin:16px 0 8px}#wickAuth .or:before,#wickAuth .or:after{content:'';flex:1;height:1px;background:#2b3040}
+#wickAuth .msg{color:#f2495c;min-height:18px;margin-top:12px;font-size:13px}#wickAuth .link{background:none;border:0;color:#8b93ff;padding:4px;margin-top:6px}
+#wickAuth .note{font-size:12px;color:#6b7183;margin-top:14px}
+</style><div class="box"><h1 data-a="title">Sign in to Wick</h1><p data-a="sub"></p><div data-a="body"></div><div class="msg" data-a="msg"></div><div class="note">Signing in never touches your broker, TradingView or prop-firm logins.</div></div>`;
+      document.body.appendChild(el);
+      el.addEventListener('click', e => {
+        const b = e.target.closest('[data-act]'); if (!b) return;
+        const act = b.dataset.act;
+        if (act === 'discord') send('authDiscord');
+        else if (act === 'email') { const v = el.querySelector('[data-a="email"]').value.trim(); if (v) send('authEmail', { email: v }); }
+        else if (act === 'code') { const v = el.querySelector('[data-a="code"]').value.replace(/\D/g, ''); if (v.length === 6) send('authCode', { code: v }); }
+        else if (act === 'cancel') send('authCancel');
+        else if (act === 'retry') send('authRetry');
+        else if (act === 'update') send('installUpdate');
+      });
+      el.addEventListener('keydown', e => { if (e.key !== 'Enter') return; const i = e.target.dataset.a; if (i === 'email') el.querySelector('[data-act="email"]').click(); if (i === 'code') el.querySelector('[data-act="code"]').click(); });
+    }
+    // only rebuild the form when the screen changes (so typing isn't interrupted)
+    const mode = a.state === 'update' ? 'update' : a.state === 'expired' ? 'offline' : a.busy === 'discord' ? 'waiting' : a.emailSent ? 'code' : 'start';
+    const sig = mode + '|' + (a.busy || '') + '|' + (a.emailSent || '');
+    const q = k => el.querySelector(`[data-a="${k}"]`);
+    if (el.dataset.sig !== sig) {
+      el.dataset.sig = sig;
+      const busy = !!a.busy;
+      const esc = t => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const titles = { start: 'Sign in to Wick', waiting: 'Finish in your browser', code: 'Check your email', offline: "Wick can't reach its server", update: 'Wick needs an update' };
+      const subs = { start: 'Wick is in testing. Sign in with the Discord account or email Tony added to the tester list.', waiting: 'A Discord page opened in your browser. Click Authorize there, then come back here.',
+        code: `We sent a 6-digit code to ${esc(a.emailSent)}. It works for 10 minutes.`, offline: "It's been more than 7 days since Wick last checked in. Connect to the internet and try again.",
+        update: `This tester build needs Wick ${esc(a.minVersion)} or newer. The update downloads by itself; restart Wick when it's ready.` };
+      q('title').textContent = titles[mode]; q('sub').innerHTML = subs[mode];
+      q('body').innerHTML = mode === 'start' ? `<button class="dc" data-act="discord" ${busy ? 'disabled' : ''}>Sign in with Discord</button><div class="or">or</div><input data-a="email" type="email" placeholder="you@example.com" autocomplete="email" ${busy ? 'disabled' : ''}><button data-act="email" ${busy ? 'disabled' : ''}>${a.busy === 'email' ? 'Sending…' : 'Email me a code'}</button>`
+        : mode === 'waiting' ? `<button data-act="discord">Open the Discord page again</button><button class="link" data-act="cancel">Cancel</button>`
+        : mode === 'code' ? `<input data-a="code" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" ${busy ? 'disabled' : ''}><button class="pri" data-act="code" ${busy ? 'disabled' : ''}>${a.busy === 'code' ? 'Checking…' : 'Sign in'}</button><button class="link" data-act="cancel">Use a different email</button>`
+        : mode === 'offline' ? `<button class="pri" data-act="retry">Try again</button>`
+        : `<button class="pri" data-act="update">Restart to update</button><button class="link" data-act="retry">Check again</button>`;
+      const f = q('code') || q('email'); if (f && !busy) setTimeout(() => f.focus(), 30);
+    }
+    q('msg').textContent = a.msg || '';
   }
   // Videos go to the app in 512 KB pieces, one video at a time.
   function videoUpload(id) { fileUpload('video', id); }
