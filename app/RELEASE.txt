@@ -1,6 +1,6 @@
-Wick 1.8.31 — signed script updates.
+Wick 1.8.32 — tester sign-in.
 
-- The Wick app now only takes a new Wick script from the latest release, and only if it carries the signature from Wick's release build. A tampered script, or one signed by anyone else, is refused, and Wick keeps the copy that came with the app. A saved script without a valid signature is dropped at start.
-- Paper Trading looks like Tradovate (Orders → Brackets): fixed so the Tradovate text and colors reach TradingView's order lines.
-
-- Release build: the Wick script is now signed on every release.
+- Wick now asks you to sign in when it opens: Sign in with Discord, or Email me a code. Only people on the tester list get in; Wick stays off for everyone else.
+- You stay signed in after restarts. If Wick can't reach the sign-in server, it keeps working for 7 days from the last check-in.
+- Signing out, or being removed from the tester list, only stops Wick loading into TradingView. TradingView, your orders and your positions are never touched.
+- Settings → App shows who you're signed in as, with a Sign out button.
