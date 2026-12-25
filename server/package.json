@@ -4,5 +4,5 @@
   "version": "1.0.0",
   "description": "Wick tester sign-in server (Vercel)",
   "engines": { "node": ">=20" },
-  "scripts": { "test": "node test/run.js && node test/app-auth.js" }
+  "scripts": { "test": "node test/run.js && node test/app-auth.js && node test/reports.js" }
 }

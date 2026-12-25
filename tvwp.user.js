@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Wick
 // @namespace    tvwp
-// @version      3.34.32
+// @version      3.34.33
 // @description  Wick for TradingView: wallpapers, candle colors, order sounds, trade journal with chart video, daily limits and lockout. Runs only on your device.
 // @match        https://*.tradingview.com/*
 // @run-at       document-start
@@ -14,8 +14,27 @@
 (() => {
   'use strict';
   if (window.__tvwpLoaded) return;
-  const VERSION = '3.34.32';
+  const VERSION = '3.34.33';
   window.__tvwpLoaded = VERSION;
+
+  // Problems inside Wick: shown in the console, and passed to the Wick app (when linked), which takes out private
+  // details and sends an error report. TradingView's own errors are left alone.
+  const wickErrs = { seen: new Set(), wait: [], send: null };
+  function wickErr(where, e) {
+    try {
+      if (!e || typeof e !== 'object' || !e.message) return;
+      const m = { t: 'err', where, msg: `${e.name || 'Error'}: ${e.message}`.slice(0, 500), stack: String(e.stack || '').slice(0, 3000) }, k = where + m.msg.replace(/\d+/g, '#');
+      if (wickErrs.seen.has(k) || wickErrs.seen.size >= 20) return;
+      wickErrs.seen.add(k);
+      if (!wickErrs.send || !wickErrs.send(m)) wickErrs.wait.push(m);
+    } catch (x) {}
+  }
+  function wickWarn(...a) { console.warn(...a); const e = a.find(x => x instanceof Error); if (e) wickErr(String(a[0]).replace('[Wick]', '').trim(), e); }
+  // an uncaught error counts as Wick's only when Wick's own code is where it happened
+  const WICK_FILE = /wick-script\.js|\/wick\.user\.js|tampermonkey|userscript\.html/i;
+  const wickOwn = e => { const l = String(e && e.stack || '').split('\n').find(x => /^\s*at /.test(x)); return !!l && WICK_FILE.test(l); };
+  window.addEventListener('error', e => { if (e.error && wickOwn(e.error)) wickErr('uncaught', e.error); });
+  window.addEventListener('unhandledrejection', e => { if (e.reason && wickOwn(e.reason)) wickErr('uncaught promise', e.reason); });
 
   // TradingView treats typed keys as chart shortcuts (a number opens its timeframe box), which
   // swallows typing in our boxes. While you're typing in one of our fields, keep the keys away
@@ -297,7 +316,7 @@
         const v = /down/i.test(k) ? '#f23645' : '#089981';
         if (cs[k] && cs[k].setValue) { cs[k].setValue(v); n++; }
       }
-    } catch (e) { console.warn('[Wick] candle colors', e); }
+    } catch (e) { wickWarn('[Wick] candle colors', e); }
     applyCandles();
     return n;
   }
@@ -891,7 +910,7 @@
         src.onended = () => { if (playing === src) playing = null; };
       }
     } catch (e) {
-      console.warn('[Wick] sound failed', e);
+      wickWarn('[Wick] sound failed', e);
     }
   }
 
@@ -1224,7 +1243,7 @@
       videoSync();
       if (res.recs.length && buildUI.onJournal) buildUI.onJournal();
       if (res.recs.length) folderSync();
-    }).catch(e => console.warn('[Wick] journal error', e));
+    }).catch(e => wickWarn('[Wick] journal error', e));
   }
   function recOnExec(ex) {
     if (pageClosing) return;
@@ -1275,7 +1294,7 @@
         reconcileMiss[sym] = (reconcileMiss[sym] || 0) + 1;
         if (reconcileMiss[sym] >= 2) {                                    // seen twice in a row: really gone
           delete st.open[sym]; delete reconcileMiss[sym]; changed = true;
-          console.warn('[Wick] journal: dropped a trade whose exit was never reported', sym);
+          wickWarn('[Wick] journal: dropped a trade whose exit was never reported', sym);
         }
       }
       for (const pos of pc.list) {
@@ -1317,7 +1336,7 @@
       }
       if (all.length) await recProcess(all, false);
     } catch (e) {
-      console.warn('[Wick] journal catch-up failed', e);
+      wickWarn('[Wick] journal catch-up failed', e);
     } finally { backfilling = false; }
   }
 
@@ -1449,7 +1468,7 @@
         const b = new Blob(pend, { type }); pend = [];
         const n = seq++;
         flushing = flushing.then(() => DB.videoPut({ id: 'p_' + t.id + '_' + String(n).padStart(5, '0'), tradeId: t.id, part: n, blob: b, mime: type, started }))
-          .catch(e => { videoErr[t.id] = (e && (e.name === 'QuotaExceededError' ? 'the browser ran out of storage space' : e.message)) || String(e); console.warn('[Wick] video piece not saved', e); });
+          .catch(e => { videoErr[t.id] = (e && (e.name === 'QuotaExceededError' ? 'the browser ran out of storage space' : e.message)) || String(e); wickWarn('[Wick] video piece not saved', e); });
         return flushing;
       };
       mr.ondataavailable = e => { if (e.data && e.data.size) { pend.push(e.data); if (pend.length >= 10) flush(); } };
@@ -1464,7 +1483,7 @@
           const ok = await joinVideo(t.id, Date.now());
           if (!ok) pendingNoVideo.add(t.id);
           else { videoUpload('v_' + t.id); await videoCleanup(); }
-        } catch (e) { console.warn('[Wick] video save failed', e); }
+        } catch (e) { wickWarn('[Wick] video save failed', e); }
         if (buildUI.onJournal) buildUI.onJournal();
         folderSync();
         done();
@@ -1475,7 +1494,7 @@
       withLock('tvwp-rec', () => { const st = recLoad(); if (st.open[t.symbol] && st.open[t.symbol].id === t.id) { st.open[t.symbol].video = true; recSave(st); } });
       if (buildUI.onJournal) buildUI.onJournal();
     } catch (e) {
-      console.warn('[Wick] video recording unavailable', e);
+      wickWarn('[Wick] video recording unavailable', e);
       vid = null; done();
     }
   }
@@ -1625,7 +1644,7 @@
       folder.status = 'ok'; folder.last = Date.now(); folder.error = '';
     } catch (e) {
       folder.status = 'error'; folder.error = (e && e.message) || String(e);
-      console.warn('[Wick] saving to folder failed', e);
+      wickWarn('[Wick] saving to folder failed', e);
     } finally {
       folderBusy = false;
       if (buildUI.onFolder) buildUI.onFolder();
@@ -2051,7 +2070,7 @@
     try { indFrameInner(); indErrors = 0; }
     catch (e) {
       // never let a bad frame spam errors or freeze the chart; back off and retry
-      if (++indErrors === 1) console.warn('[Wick] indicators paused:', e && e.message);
+      if (++indErrors === 1) wickWarn('[Wick] indicators paused:', e && e.message);
       if (indErrors > 3) { indLoop = false; removeIndCanvas(); setTimeout(() => { indErrors = 0; startInd(); }, 5000); }
     }
   }
@@ -2105,7 +2124,7 @@
       if (IND_DRAW[ind.type]) {
         normInd(ind);
         g.save();
-        try { IND_DRAW[ind.type](g, ind, d, { ts, ps, fv, W, H }); } catch (e) { console.warn('[Wick] indicator failed', e); }
+        try { IND_DRAW[ind.type](g, ind, d, { ts, ps, fv, W, H }); } catch (e) { wickWarn('[Wick] indicator failed', e); }
         g.restore();
         g.font = '11px -apple-system, system-ui, sans-serif';
         g.fillStyle = ind.type === 'qt' ? ind.color2 : ind.color;
@@ -2958,7 +2977,7 @@
     const k = d.type + ':' + (e && e.message);
     if (DR.paintErrs.includes(k)) return;
     DR.paintErrs.push(k); if (DR.paintErrs.length > 50) DR.paintErrs.shift();
-    try { console.warn('[Wick] could not draw a ' + d.type + ':', e); } catch (x) {}
+    try { wickWarn('[Wick] could not draw a ' + d.type + ':', e); } catch (x) {}
   }
   function drFrame() { perfRun(drFrameBody); }
   function drFrameBody() {
@@ -4463,7 +4482,7 @@
   function riskSave(st) { try { localStorage.setItem(RISK_KEY, JSON.stringify(st)); } catch (e) {} }
 
   // Live account numbers from TradingView's account panel (works for any broker).
-  /* An account has an id (e.g. Tradovate's D74973251) and the name you see in the trading panel (MFFUSFBLDR511310007).
+  /* An account has an id (e.g. Tradovate's D10000001) and the name you see in the trading panel (MFFUSFBLDR500000001).
      The name says the firm, stage and plan, so that's what Wick reads. Names come from TradingView's account list. */
   const acctNames = {}; let acctNameAsk = 0, acctNameFirst = 0;
   function acctName(b, id) {
@@ -4898,12 +4917,12 @@
           return (S.risk.lockOn ? riskTick() : pollPositions()).catch(() => {}).then(() => {
             if (!symbolOk(m, args[0])) {
               noteBlockedSymbol();
-              console.warn('[Wick] order turned down: not one of your trading symbols');
+              wickWarn('[Wick] order turned down: not one of your trading symbols');
               throw new Error(symMsg(args[0]));
             }
             if (!orderAllowed(m, args[0])) {
               flashBanner();
-              console.warn('[Wick] order turned down by the lockout');
+              wickWarn('[Wick] order turned down by the lockout');
               throw new Error(guardMsg());
             }
             return orig.apply(this, args);
@@ -5299,7 +5318,7 @@
         forecast: e.forecast, previous: e.previous, actual: e.actual, currency: e.currency })).filter(e => isFinite(e.time)).sort((a, b) => a.time - b.time);
       newsFetchedAt = Date.now();
     } catch (e) {
-      if (!newsFetchedAt) console.warn('[Wick] news calendar unavailable, will retry in 5 minutes');
+      if (!newsFetchedAt) wickWarn('[Wick] news calendar unavailable, will retry in 5 minutes');
     } finally { newsBusy = false; }
   }
   function newsList() {
@@ -5637,7 +5656,7 @@
       S.wall.used = S.wall.used || {}; S.wall.used[id] = Date.now();
       syncPanelSources();
     } catch (e) {
-      console.warn('[Wick] could not load wallpaper', e);
+      wickWarn('[Wick] could not load wallpaper', e);
       setSource(null, null);
     }
   }
@@ -5932,11 +5951,11 @@
   .ng.shut .grp i { transform: rotate(0deg); }
   .ng.shut .ng-b { display: none; }
   .ng-b { display: flex; flex-direction: column; gap: 1px; }
-  .tabs button[data-page] { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 9px; border: none; border-radius: 8px;
+  .tabs button:is([data-page], #bugBtn) { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 9px; border: none; border-radius: 8px;
     background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; opacity: .82; }
   .tabs button svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
-  .tabs button[data-page]:hover { background: var(--card); opacity: 1; }
-  .tabs button[data-page].on { background: var(--accent); color: #fff; opacity: 1; font-weight: 600; box-shadow: 0 4px 14px rgba(91,108,255,.3); }
+  .tabs button:is([data-page], #bugBtn):hover { background: var(--card); opacity: 1; }
+  .tabs button:is([data-page], #bugBtn).on { background: var(--accent); color: #fff; opacity: 1; font-weight: 600; box-shadow: 0 4px 14px rgba(91,108,255,.3); }
   .subtabs { display: flex; gap: 6px; padding: 12px 22px 4px; flex-wrap: wrap; }
   .offnote { padding: 12px 14px; }
   .offnote > b { display: block; font-size: 13px; }
@@ -5995,12 +6014,12 @@
   section[data-tab="app"] .item > .btn { flex: none; min-width: 132px; }
   #aDot { width: 10px; height: 10px; border-radius: 50%; background: var(--line2); flex: none; }
   #aDot.on { background: var(--good); box-shadow: 0 0 0 4px rgba(34,195,154,.18); }
-  .panel.mini .bname, .panel.mini .conn > div, .panel.mini .tabs button[data-page] > span, .panel.mini .grp, .panel.mini .quick, .panel.mini .foot .who, .panel.mini .power { display: none; }
+  .panel.mini .bname, .panel.mini .conn > div, .panel.mini .tabs button:is([data-page], #bugBtn) > span, .panel.mini .grp, .panel.mini .quick, .panel.mini .foot .who, .panel.mini .power { display: none; }
   .panel.mini .brand { flex-direction: column; padding: 12px 0 8px; gap: 8px; }
   .panel.mini .navmini svg { transform: rotate(180deg); }
   .panel.mini .conn { margin: 0 auto 8px; padding: 8px; justify-content: center; }
   .panel.mini .tabs { padding: 2px 6px 8px; }
-  .panel.mini .tabs button[data-page] { justify-content: center; padding: 8px 0; }
+  .panel.mini .tabs button:is([data-page], #bugBtn) { justify-content: center; padding: 8px 0; }
   .panel.mini .ng.shut .ng-b { display: flex; }
   .panel.mini .foot { flex-direction: column; padding: 9px 0 11px; }
 
@@ -6141,7 +6160,7 @@
   #wFitWarn[hidden], #cNeutral[hidden], #dTvRow[hidden], #dClearSym[hidden], #dDelAll[hidden] { display: none !important; }
   /* shorter screens: tighter sidebar so every page fits without scrolling */
   @media (max-height: 880px) {
-    .tabs button[data-page] { padding: 4px 9px; }
+    .tabs button:is([data-page], #bugBtn) { padding: 4px 9px; }
     .ng .grp { padding-top: 6px; padding-bottom: 3px; }
     .quick label { padding-top: 2px; padding-bottom: 2px; }
   }
@@ -6347,6 +6366,7 @@
     </div>`;
 
   const ICON = {
+    bug: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7a3 3 0 016 0M7 9h10v5a5 5 0 01-10 0z"/><path d="M12 11v8M3 13h4M17 13h4M4 7l3 3M20 7l-3 3M4 20l3.5-3M20 20l-3.5-3"/></svg>',
     logo: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="7" width="4" height="10" rx="1"/><rect x="5.5" y="4" width="1" height="16" rx=".5"/><rect x="10" y="5" width="4" height="8" rx="1"/><rect x="11.5" y="3" width="1" height="13" rx=".5"/><rect x="16" y="9" width="4" height="9" rx="1"/><rect x="17.5" y="6" width="1" height="15" rx=".5"/></svg>',
     wall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
     candles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 3v4M7 17v4M17 3v6M17 17v4"/><rect x="4.5" y="7" width="5" height="10" rx="1"/><rect x="14.5" y="9" width="5" height="8" rx="1"/></svg>',
@@ -6420,7 +6440,7 @@
         <label><span>Sounds</span><input type="checkbox" id="qSounds"></label>
         <label><span>Streamer <kbd>Alt+Shift+S</kbd></span><input type="checkbox" id="qStream"></label>
       </div>
-      <div class="tabs tabs-bottom">${NAV(NAV_PAGES[5])}</div>
+      <div class="tabs tabs-bottom"><button id="bugBtn" title="Report a bug">${ICON.bug}<span>Report a bug</span></button>${NAV(NAV_PAGES[5])}</div>
       <div class="foot"><span class="me" id="meAv">W</span><div class="who"><b id="meName">Wick</b><small id="meVer">v${VERSION} · Alt+Shift+W</small></div><button class="thm" id="thmBtn" title="Theme"></button></div>
     </aside>
     <main><div class="backdrop" id="backdrop"></div>
@@ -6711,6 +6731,7 @@
         ${item('Start with Windows', 'Starts in the tray, so the journal and lockout are ready.', '<input type="checkbox" id="aLogin">')}
         <div class="item" id="aAuthRow" hidden><div class="txt"><b id="aAuth">Tester sign-in</b><small id="aAuthSub"></small></div><button class="btn" id="aAuthOut">Sign out</button></div>
         <div class="item"><div class="txt"><b id="aUpd">Updates</b><small id="aUpdSub"></small></div><a class="btn" id="aUpdDl" hidden href="https://github.com/antoniog06/tv-wallpaper/releases/latest" target="_blank" rel="noopener">Download latest</a><button class="btn" id="aUpdBtn">Check now</button></div>
+        ${item('Send error reports', 'If something breaks inside Wick, it tells us by itself.', '<input type="checkbox" id="aErrs">', 'Sends what broke, your tester name, Wick version, which switches are on and the last few log lines. Account names, balances and prices are taken out on this PC first.')}
         <div class="item"><div class="txt"><b>Your data</b><small id="aData">Trades, videos and settings live on this PC.</small></div><button class="btn" id="aFolder">Open folder</button></div>
       </div>
       <div class="card pg notapp">
@@ -8373,6 +8394,7 @@
       $('#aTvAuto').checked = !!(st.prefs && st.prefs.tvOnStart);
       $('#aTvWatch').checked = !(st.prefs && st.prefs.tvWatch === false);
       $('#aLogin').checked = !!(st.prefs && st.prefs.login);
+      $('#aErrs').checked = !st.prefs || st.prefs.errorReports !== false;
       { const au = st.auth; $('#aAuthRow').hidden = !(au && au.on && au.allowed);
         if (au && au.on) { $('#aAuth').textContent = `Signed in as ${au.name || 'tester'}${au.owner ? ' (owner)' : ''}`;
           $('#aAuthSub').textContent = au.state === 'grace' ? `Offline: Wick keeps working for ${Math.max(1, Math.round(au.graceLeft / 3600e3))} more hours without checking in.` : 'Wick checks your tester access every few minutes. Signing out stops Wick loading into TradingView.'; } }
@@ -8508,6 +8530,12 @@
     $('#aTvAuto').onchange = e => appCmd('pref', { key: 'tvOnStart', on: e.target.checked });
     $('#aTvWatch').onchange = e => appCmd('pref', { key: 'tvWatch', on: e.target.checked });
     $('#aLogin').onchange = e => appCmd('pref', { key: 'login', on: e.target.checked });
+    $('#bugBtn').onclick = () => {
+      if (WICK_HOME) return bugForm();
+      const lbl = $('#bugBtn span'), say = t => { lbl.textContent = t; setTimeout(() => { lbl.textContent = 'Report a bug'; }, 4000); };
+      if (appAlive()) { bridgeSend({ t: 'report' }); say('Opened in Wick'); } else say('Open the Wick app');
+    };
+    $('#aErrs').onchange = e => appCmd('pref', { key: 'errorReports', on: e.target.checked });
     $('#aAuthOut').onclick = () => { const b = $('#aAuthOut'); if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Sign out'; appCmd('authSignOut'); } else { b.dataset.sure = 1; b.textContent = 'Click again to sign out'; setTimeout(() => { delete b.dataset.sure; b.textContent = 'Sign out'; }, 4000); } };
     $('#aUpdBtn').onclick = () => appCmd((bridge.status && bridge.status.update && bridge.status.update.state) === 'ready' ? 'installUpdate' : 'checkUpdate');
     $('#aFolder').onclick = () => appCmd('openData');
@@ -8618,9 +8646,11 @@
       tradeSync();
       bridgeSend({ t: 'wsync' });
       { const have = {}; for (const d of Object.values(DR.items)) have[d.id] = d.upd || 0; bridgeSend({ t: 'dsync', have, tomb: Object.keys(DR.tomb) }); }
+      wickErrs.send = m => { if (!bridge.up) return false; bridgeSend(m); return true; };
+      for (const m of wickErrs.wait.splice(0)) bridgeSend(m);
       buildUI.refresh && buildUI.refresh();
     };
-    ws.onmessage = e => { bridge.lastMsg = Date.now(); if (typeof e.data !== 'string') return; let m; try { m = JSON.parse(e.data); } catch (err) { return; } onBridge(m).catch(err => console.warn('[Wick] app link', err)); };
+    ws.onmessage = e => { bridge.lastMsg = Date.now(); if (typeof e.data !== 'string') return; let m; try { m = JSON.parse(e.data); } catch (err) { return; } onBridge(m).catch(err => wickWarn('[Wick] app link', err)); };
     ws.onclose = () => { const was = bridge.up; bridge.ws = null; bridge.up = false; bridge.synced = false; if (was && buildUI.refresh) buildUI.refresh(); bridgeRetry(); };
     ws.onerror = () => {};
   }
@@ -8667,7 +8697,7 @@
         bridge.walls.add(info.id);
         applyPart('wall');
         if (buildUI.onWalls) buildUI.onWalls();
-      } catch (e) { console.warn('[Wick] wallpaper download', e); }
+      } catch (e) { wickWarn('[Wick] wallpaper download', e); }
       finally { bridge.fetching.delete(info.id); }
     });
   }
@@ -8796,7 +8826,80 @@
     }
 
     else if (m.t === 'fixCandles') { if (!WICK_HOME) { fixNeutralCandles(); } }
-    else if (m.t === 'status') { bridge.status = m; authGate(m.auth); buildUI.onAppStatus && buildUI.onAppStatus(); }
+    else if (m.t === 'reportDetails' || m.t === 'reportDone') { bugForm.got && bugForm.got(m); }
+    else if (m.t === 'status') { bridge.status = m; authGate(m.auth);
+      if (WICK_HOME && m.reportAsk && m.reportAsk !== bugForm.asked) { bugForm.asked = m.reportAsk; if (Date.now() - m.reportAsk < 20000) bugForm(); } buildUI.onAppStatus && buildUI.onAppStatus(); }
+  }
+  // "Report a bug" (Wick app window; the button in a TradingView window opens it here)
+  function bugForm() {
+    if (!WICK_HOME) return;
+    if (document.getElementById('wickBug')) return;
+    const a = (bridge.status || {}).auth; if (a && a.on && !a.allowed) return;
+    const el = document.createElement('div'); el.id = 'wickBug';
+    const light = !!(document.getElementById('tvwp-host') && document.getElementById('tvwp-host').shadowRoot.querySelector('.panel.light'));
+    el.innerHTML = `<style>
+#wickBug{--bg:#1c1f29;--in:#232734;--ln:#353b4c;--tx:#e7e9ef;--mu:#9aa0b0;position:fixed;inset:0;z-index:2147483646;background:rgba(8,10,15,.62);color:var(--tx);font:14px 'Segoe UI',system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}
+#wickBug.lt{--bg:#fff;--in:#f4f5f9;--ln:#d5d9e3;--tx:#1d2130;--mu:#666d80}
+#wickBug *{box-sizing:border-box}#wickBug .box{width:520px;max-width:100%;max-height:100%;overflow:auto;background:var(--bg);border:1px solid var(--ln);border-radius:14px;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+#wickBug h1{font-size:19px;margin:0 0 14px}#wickBug textarea{font:inherit;width:100%;height:120px;resize:vertical;border-radius:9px;padding:10px 12px;border:1px solid var(--ln);background:var(--in);color:var(--tx)}
+#wickBug button{font:inherit;border-radius:9px;padding:8px 14px;border:1px solid var(--ln);background:var(--in);color:var(--tx);cursor:pointer}#wickBug button:disabled{opacity:.55;cursor:default}
+#wickBug .pri,#wickBug .seg button.on{background:#5b6cff;border-color:#5b6cff;color:#fff}#wickBug .seg{display:flex;gap:6px;margin-bottom:12px}
+#wickBug .r{display:flex;align-items:center;gap:10px;margin-top:12px}#wickBug .sp{flex:1}#wickBug label{display:flex;align-items:center;gap:8px;cursor:pointer}#wickBug input[type=checkbox]{width:16px;height:16px;accent-color:#5b6cff;margin:0}
+#wickBug .mu{color:var(--mu);font-size:12.5px;line-height:1.45}#wickBug img{display:block;max-width:100%;max-height:170px;border-radius:8px;border:1px solid var(--ln);margin-top:12px}
+#wickBug details{margin-top:14px}#wickBug summary{cursor:pointer;color:var(--mu);font-size:12.5px}#wickBug pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;background:var(--in);border:1px solid var(--ln);border-radius:8px;padding:10px;font:11.5px Consolas,monospace;margin:8px 0 0}
+#wickBug .msg{min-height:20px;margin-top:12px}#wickBug .bad{color:#f2495c}#wickBug .ok{color:#22a883}
+</style><div class="box" role="dialog" aria-label="Report a bug"><h1>Report a bug</h1>
+<div class="seg"><button data-k="bug" class="on">Something's broken</button><button data-k="idea">I have an idea</button></div>
+<textarea maxlength="4000" placeholder="What happened, and what were you doing right before?"></textarea>
+<label class="r" data-u><input type="checkbox"> This affected a real order or trade</label>
+<div class="r"><button data-pick>Add a screenshot</button><span class="mu">or press Win+Shift+S, then paste it here with Ctrl+V</span><input type="file" accept="image/*" hidden></div>
+<div data-shot hidden><img alt="Your screenshot"><div class="r"><span class="mu sp">Sent as shown. Crop out your balance first if you don't want it seen.</span><button data-rm>Remove</button></div></div>
+<details><summary>What gets sent with it</summary><div class="mu" style="margin-top:8px">Your tester name and the text below. Account names, balances and prices are taken out.</div><pre>Loading…</pre></details>
+<div class="msg" role="status"></div><div class="r" style="margin-top:4px"><span class="sp"></span><button data-x>Cancel</button><button class="pri" data-go>Send</button></div></div>`;
+    if (light) el.classList.add('lt');
+    document.body.appendChild(el);
+    const q = s => el.querySelector(s), ta = q('textarea'), msg = (t, c) => { q('.msg').textContent = t; q('.msg').className = 'msg ' + (c || ''); };
+    let type = 'bug', shot = '', timer = 0;
+    const close = () => { clearTimeout(timer); el.remove(); bugForm.got = null; window.removeEventListener('paste', onPaste, true); };
+    // big pictures are made smaller so they always go through
+    async function take(file) {
+      if (!file || !/^image\//.test(file.type)) return msg("That isn't a picture.", 'bad');
+      try {
+        const bmp = await createImageBitmap(file); let k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+        const cv = document.createElement('canvas');
+        for (let i = 0; i < 4; i++, k *= .75) {
+          cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+          const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(bmp, 0, 0, cv.width, cv.height);
+          shot = cv.toDataURL('image/jpeg', .85); if (shot.length < 2.6e6) break;
+        }
+        q('img').src = shot; q('[data-shot]').hidden = false; q('[data-pick]').textContent = 'Change screenshot'; msg('');
+      } catch (e) { msg("Couldn't read that picture.", 'bad'); }
+    }
+    function onPaste(e) { const f = [...(e.clipboardData ? e.clipboardData.items : [])].find(i => i.kind === 'file' && /^image\//.test(i.type)); if (f) { e.preventDefault(); take(f.getAsFile()); } }
+    window.addEventListener('paste', onPaste, true);
+    q('input[type=file]').onchange = e => { take(e.target.files[0]); e.target.value = ''; };
+    el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape' && !ta.value.trim() && !shot) close(); });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.k) { type = b.dataset.k; for (const x of el.querySelectorAll('.seg button')) x.classList.toggle('on', x === b); q('[data-u]').style.display = type === 'idea' ? 'none' : ''; ta.placeholder = type === 'idea' ? 'What would make Wick better?' : 'What happened, and what were you doing right before?'; ta.focus(); }
+      else if ('pick' in b.dataset) q('input[type=file]').click();
+      else if ('rm' in b.dataset) { shot = ''; q('[data-shot]').hidden = true; q('[data-pick]').textContent = 'Add a screenshot'; }
+      else if ('x' in b.dataset) close();
+      else if ('go' in b.dataset) {
+        if (ta.value.trim().length < 3) { msg(type === 'idea' ? 'Write your idea first.' : 'Write what went wrong first.', 'bad'); ta.focus(); return; }
+        if (!bridge.up) return msg('Wick is still starting. Try again in a few seconds.', 'bad');
+        q('[data-go]').disabled = true; msg('Sending…');
+        bridgeSend({ t: 'cmd', name: 'reportSend', text: ta.value, type, urgent: type === 'bug' && q('[data-u] input').checked, shot });
+        timer = setTimeout(() => { q('[data-go]').disabled = false; msg("This is taking a while. It's saved and Wick keeps trying, so you can close this.", ''); }, 60000);
+      }
+    });
+    bugForm.got = m => {
+      if (m.t === 'reportDetails') { q('pre').textContent = m.text; return; }
+      clearTimeout(timer); msg(m.msg || '', m.ok ? 'ok' : 'bad');
+      if (m.ok) { q('[data-go]').remove(); q('[data-x]').textContent = 'Close'; if (!m.waiting) timer = setTimeout(close, 2500); } else q('[data-go]').disabled = false;
+    };
+    bridgeSend({ t: 'cmd', name: 'reportDetails' });
+    setTimeout(() => ta.focus(), 30);
   }
   // Tester sign-in screen (Wick app window only). The app keeps the pass; this page only shows the state and sends clicks.
   function authGate(a) {
@@ -8875,7 +8978,7 @@
         }
         bridgeSend({ t: 'vend', id });
         if (kind === 'wall') bridge.walls.add(id);
-      } catch (e) { console.warn('[Wick] upload', e); }
+      } catch (e) { wickWarn('[Wick] upload', e); }
       finally { bridge.uploading.delete(key); }
     });
   }

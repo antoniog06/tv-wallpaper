@@ -1,6 +1,6 @@
-Wick 1.8.32 — tester sign-in.
+Wick 1.8.33 — report a bug.
 
-- Wick now asks you to sign in when it opens: Sign in with Discord, or Email me a code. Only people on the tester list get in; Wick stays off for everyone else.
-- You stay signed in after restarts. If Wick can't reach the sign-in server, it keeps working for 7 days from the last check-in.
-- Signing out, or being removed from the tester list, only stops Wick loading into TradingView. TradingView, your orders and your positions are never touched.
-- Settings → App shows who you're signed in as, with a Sign out button.
+- New "Report a bug" button at the bottom of the sidebar, in the Wick window and in TradingView. Say what went wrong, add a screenshot (or paste one with Ctrl+V) and send. "What gets sent with it" shows the details that go along.
+- If something breaks inside Wick, it now sends an error report by itself. Account names, balances and prices are taken out on your PC first. You can turn this off in Settings → Wick app.
+- Reports made while you're offline are saved and sent later.
+- Fixed: in the Notion journal card, "Use it", "Sync now", changing the account and "Disconnect" did nothing useful. They work now.

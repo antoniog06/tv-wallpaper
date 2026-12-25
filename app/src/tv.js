@@ -108,7 +108,7 @@ function tradingView({ prefs, savePrefs, script, log, attach, canInject }) {
       const chk = await cdp(t.webSocketDebuggerUrl, 'Runtime.evaluate', { expression: 'window.__tvwpLoaded || false', returnByValue: true });
       const have = chk && chk.result && chk.result.value;
       if (have) { injected.set(t.id, have); continue; }
-      const expr = `(function(){ if (window.__tvwpLoaded) return 'already'; window.__wickHost = 'app';\n${script.code()}\n; return 'injected'; })()`;
+      const expr = `(function(){ if (window.__tvwpLoaded) return 'already'; window.__wickHost = 'app';\n${script.code()}\n; return 'injected'; })()\n//# sourceURL=wick-script.js`;
       const r = await cdp(t.webSocketDebuggerUrl, 'Runtime.evaluate', { expression: expr, returnByValue: true });
       const res = !r ? 'no reply' : r.exceptionDetails ? 'error: ' + (r.exceptionDetails.exception && r.exceptionDetails.exception.description || r.exceptionDetails.text) : r.result && r.result.value;
       log(`inject ${res} -> ${t.url.slice(0, 90)}`);

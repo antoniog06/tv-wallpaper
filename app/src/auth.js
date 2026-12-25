@@ -41,8 +41,8 @@ function createAuth({ userDir, safeStorage, fetchFn, log, version, openExternal,
   const changed = () => { try { onChange && onChange(); } catch (e) {} };
   const set = o => { Object.assign(st, o); changed(); };
 
-  async function post(p, body, tok) {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+  async function post(p, body, tok, ms) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms || 15000);
     try {
       const r = await f(base + p, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify(body || {}) });
       let j = {}; try { j = await r.json(); } catch (e) {}
@@ -136,6 +136,8 @@ function createAuth({ userDir, safeStorage, fetchFn, log, version, openExternal,
   function stop() { clearInterval(timer); }
   const status = () => ({ on: st.on, state: st.state, allowed: allowed(), name: st.name, owner: st.owner, update: st.update, minVersion: st.minVersion, msg: st.msg, busy: st.busy, emailSent: st.emailSent,
     graceLeft: st.state === 'grace' ? Math.max(0, GRACE - (clock() - st.lastOk)) : 0, server: base });
-  return { status, allowed, check, start, stop, startDiscord, cancel, emailStart, emailVerify, signOut };
+  // a request to Wick's server as the signed-in tester
+  const request = (p, body, ms) => { const tok = token(); return st.on && tok ? post(p, body, tok, ms) : Promise.resolve({ status: 401, j: {} }); };
+  return { request, status, allowed, check, start, stop, startDiscord, cancel, emailStart, emailVerify, signOut };
 }
 module.exports = { createAuth, AUTH_URL };

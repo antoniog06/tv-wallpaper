@@ -228,6 +228,12 @@ function startServer({ store, script, homeHtml, hooks, log }) {
         pump();
         break;
       }
+      case 'report':   // "Report a bug" clicked in a TradingView window: the form opens in the Wick window
+        if (hooks.report) hooks.report();
+        break;
+      case 'err':      // something broke inside Wick in this window
+        if (ws.kind && hooks.error && (ws.errs = (ws.errs || 0) + 1) <= 20) hooks.error({ where: `${ws.kind}: ${String(m.where || '').slice(0, 60)}`, msg: String(m.msg || '').slice(0, 1000), stack: String(m.stack || '').slice(0, 4000) });
+        break;
       case 'cmd':
         if (ws.kind !== 'home') return;
         Promise.resolve(hooks.command(m, ws)).then(() => status()).catch(e => log('cmd failed: ' + e.message));

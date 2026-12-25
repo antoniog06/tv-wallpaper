@@ -2,6 +2,7 @@
 // minutes, and Tony's admin page. It never sees TradingView, broker or prop-firm logins, and stores no trading data.
 'use strict';
 const crypto = require('crypto');
+const { createReports } = require('./reports');
 
 const DAY = 86400;
 const SESSION_TTL = 90 * DAY;            // a tester stays signed in for 90 days of not using Wick
@@ -42,6 +43,8 @@ function createApp({ store, env, fetchFn, now }) {
   const DISCORD = String(env.DISCORD_API || 'https://discord.com').replace(/\/$/, '');
   const RESEND = String(env.RESEND_API || 'https://api.resend.com').replace(/\/$/, '');
   const owner = { discord: normDiscord(env.OWNER_DISCORD), email: normEmail(env.OWNER_EMAIL) };
+
+  const reports = createReports({ store, env, fetchFn: f, clock });
 
   /* ---------- small helpers ---------- */
   let cfgCache = null, cfgAt = 0;       // the minimum version, re-read at most once a minute
@@ -177,6 +180,15 @@ function createApp({ store, env, fetchFn, now }) {
       if (at - (s.renewed || s.created || 0) > DAY * 1000) { s.renewed = at; await store.set('session:' + sha(tok), s, SESSION_TTL); }      // used = stays signed in
       return json(200, { ok: true, status: 'ok', name: t.name, owner: !!t.owner, minVersion: cfg.minVersion || '', update: !!(cfg.minVersion && VER_RE.test(v) && verLess(v, cfg.minVersion)) });
     },
+    // a bug report or automatic error report (only from signed-in testers)
+    'POST /api/report': async req => {
+      const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      const s = /^[A-Za-z0-9_-]{43}$/.test(tok) ? await store.get('session:' + sha(tok)) : null;
+      const t = s && !s.removed ? await store.get('tester:' + s.tid) : null;
+      if (!t || !t.active) return json(401, { ok: false, error: 'Sign in to Wick to send reports.' });
+      const r = await reports.add(t, req.body || {});
+      return json(r.status, r.error ? { ok: false, error: r.error } : { ok: true, id: r.id });
+    },
     'POST /api/signout': async req => {
       const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
       if (/^[A-Za-z0-9_-]{43}$/.test(tok)) { const h = sha(tok), s = await store.get('session:' + h); await store.del('session:' + h); if (s) await store.srem('tsess:' + s.tid, h); }
@@ -200,6 +212,10 @@ function createApp({ store, env, fetchFn, now }) {
       for (const id of ids) { const t = await store.get('tester:' + id); if (t) list.push(t); }
       list.sort((a, b) => (b.owner - a.owner) || (b.active - a.active) || (b.lastSeen || 0) - (a.lastSeen || 0));
       return json(200, { ok: true, testers: list.map(t => ({ id: t.id, name: t.name, discord: t.discord, email: t.email, active: !!t.active, owner: !!t.owner, added: t.added, lastSeen: t.lastSeen || 0, version: t.version || '' })), minVersion: ((await store.get('config')) || {}).minVersion || '' });
+    },
+    'GET /admin/api/reports': async req => {
+      if (!await isAdmin(req)) return json(401, { ok: false });
+      return json(200, { ok: true, ...await reports.list() });
     },
     'POST /admin/api/add': async req => {
       if (!await isAdmin(req, true)) return json(401, { ok: false });
@@ -260,7 +276,8 @@ const ADMIN_HTML = `<h1>Wick testers</h1><p>Add a tester by Discord username or 
 <div class="card"><input id="who" placeholder="Discord username or email" style="width:46%"> <input id="nm" placeholder="Name (optional)" style="width:26%"> <button class="pri" id="add">Add tester</button><div id="msg" class="bad" style="margin-top:8px"></div></div>
 <div class="card"><table><thead><tr><th>Name</th><th>Discord / email</th><th>Last seen</th><th>Version</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="card">Minimum Wick version: <input id="min" placeholder="e.g. 1.8.31" style="width:120px"> <button id="setmin">Save</button> <span style="color:#9aa0b0">Testers below it are asked to update.</span></div>
-<p><button id="out">Sign out</button></p>
+<h1 style="margin-top:34px">Bug reports</h1><p id="rsub">Loading…</p><div class="card"><table><thead><tr><th>When</th><th>Type</th><th>Report</th><th>From</th><th>Version</th></tr></thead><tbody id="reps"></tbody></table></div>
+<p><button id="rref">Refresh reports</button> <button id="out">Sign out</button></p>
 <script>
 const H={'Content-Type':'application/json','X-Wick-Admin':'1'};
 const ago=t=>{if(!t)return'never';const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
@@ -272,7 +289,11 @@ document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{if(!confir
 document.getElementById('add').onclick=async()=>{const r=await fetch('/admin/api/add',{method:'POST',headers:H,body:JSON.stringify({who:document.getElementById('who').value,name:document.getElementById('nm').value})});const j=await r.json();document.getElementById('msg').textContent=j.ok?'':(j.error||'Could not add.');if(j.ok){document.getElementById('who').value='';document.getElementById('nm').value='';load()}};
 document.getElementById('setmin').onclick=async()=>{const r=await fetch('/admin/api/min',{method:'POST',headers:H,body:JSON.stringify({version:document.getElementById('min').value})});const j=await r.json();document.getElementById('msg').textContent=j.ok?'':(j.error||'');load()};
 document.getElementById('out').onclick=async()=>{await fetch('/admin/logout',{method:'POST',headers:H});location.reload()};
-load();setInterval(load,30000);
+async function reps(){const r=await fetch('/admin/api/reports');if(!r.ok)return;const j=await r.json();
+document.getElementById('rsub').textContent=(j.total?j.total+' in the last 90 days':'No reports yet')+'. Notion: '+(j.notion?'connected':'not set up yet')+(j.waiting?' ('+j.waiting+' waiting to be added)':'')+'. Discord: '+(j.discord?'connected':'not set up yet')+'.';
+document.getElementById('reps').innerHTML=j.reports.map(x=>'<tr><td style="white-space:nowrap">'+ago(x.last)+'</td><td>'+(x.urgent?'<b class="bad">Trade</b> ':'')+e(x.type)+(x.count>1?' ×'+(+x.count):'')+'</td><td style="white-space:pre-wrap;overflow-wrap:anywhere">'+e(x.text.length>300?x.text.slice(0,300)+'…':x.text)+(x.url&&x.url.startsWith('https://')?' <a style="color:#8b93ff" target="_blank" rel="noopener" href="'+e(x.url)+'">Open in Notion</a>':'')+'</td><td>'+e(x.who)+'</td><td>'+e(x.version)+'</td></tr>').join('')}
+document.getElementById('rref').onclick=reps;
+load();reps();setInterval(()=>{if(!document.hidden)load()},60000);
 </script>`;
 
 module.exports = { createApp };

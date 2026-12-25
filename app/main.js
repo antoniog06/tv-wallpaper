@@ -10,6 +10,7 @@ const { startServer } = require('./src/server');
 const { scriptManager } = require('./src/script');
 const { tradingView } = require('./src/tv');
 const { createAuth } = require('./src/auth');
+const { createReporter } = require('./src/report');
 
 app.setAppUserModelId('com.antoniog06.wick');
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
@@ -23,10 +24,10 @@ function log(m) {
   try { if (fs.existsSync(logFile) && fs.statSync(logFile).size > 2e6) fs.renameSync(logFile, logFile + '.old'); fs.appendFileSync(logFile, line); } catch (e) {}
   if (!app.isPackaged) process.stdout.write(line);
 }
-process.on('uncaughtException', e => log('crash: ' + (e && e.stack || e)));
+process.on('uncaughtException', e => { log('crash: ' + (e && e.stack || e)); try { reporter && reporter.error({ where: 'app', msg: e && e.message, stack: e && e.stack }); } catch (x) {} });
 
 const store = new Store(dataDir);
-let notion = null, notionMsg = '', auth = null;
+let notion = null, notionMsg = '', auth = null, reporter = null, reportAsk = 0;
 store.log = log;
 const savePrefs = () => store.write('app.json', store.prefs);
 const script = scriptManager({ bundled: path.join(__dirname, 'wick.user.js'), cacheFile: path.join(userDir, 'wick.user.js'), fetch: (u, o) => net.fetch(u, o), log });
@@ -98,7 +99,7 @@ function applyLogin() {
   app.setLoginItemSettings({ openAtLogin: !!store.prefs.login, args: ['--hidden'] });
 }
 function setPref(key, on) {
-  if (!['tvOnStart', 'tvWatch', 'login'].includes(key)) return;
+  if (!['tvOnStart', 'tvWatch', 'login', 'errorReports'].includes(key)) return;
   store.prefs[key] = !!on; savePrefs();
   if (key === 'login') applyLogin();
   refreshTray(); server && server.status(true);
@@ -213,12 +214,19 @@ app.whenReady().then(async () => {
   notion = createNotionSync({ store, dataDir, log, safeStorage });
   auth = createAuth({ userDir, safeStorage, log, version: app.getVersion(), fetchFn: (u, o) => net.fetch(u, o), openExternal: u => shell.openExternal(u),
     onChange: () => { refreshTray(); server && server.status(true); if (auth.allowed()) tv.refresh().catch(() => {}); } });
+  // what a bug report says about this PC: versions, what's linked and which switches are on (names only, no values)
+  const switches = (o, pre) => Object.entries(o || {}).flatMap(([k, v]) => v === true ? [pre + k] : v && typeof v === 'object' && !Array.isArray(v) && !pre.includes('.') ? switches(v, pre + k + '.') : []);
+  reporter = createReporter({ userDir, logFile, auth, log, version: app.getVersion(), prefs: store.prefs, info: () => {
+    const c = server ? server.counts() : {}, SHOW = ['candles', 'sounds', 'ind', 'extras', 'draw', 'risk', 'prop', 'rec', 'size', 'trading'];
+    return { script: script.version(), tv: tv.state.linked ? `open with Wick, ${tv.state.charts} chart window(s)` : tv.state.running ? 'open without Wick' : 'closed', clients: `${c.desktop || 0} TradingView app, ${c.browser || 0} Chrome`,
+      on: SHOW.flatMap(k => switches(((store.settings || {}).data || {})[k], k + '.')).filter(k => /^[\w.]{1,40}$/.test(k) && !/\d{4}/.test(k)).slice(0, 80) };
+  } });
   try {
     server = await startServer({
       store, script, log,
       homeHtml: () => fs.readFileSync(path.join(__dirname, 'home.html'), 'utf8'),
       hooks: {
-        status: () => ({ auth: auth ? auth.status() : null, notion: notion ? { ...notion.status(), msg: notionMsg } : null, appVersion: app.getVersion(), scriptVersion: script.version(), tv: { ...tv.state }, update: { ...update }, prefs: { tvOnStart: !!store.prefs.tvOnStart, tvWatch: store.prefs.tvWatch !== false, login: !!store.prefs.login }, dataDir }),
+        status: () => ({ auth: auth ? auth.status() : null, notion: notion ? { ...notion.status(), msg: notionMsg } : null, appVersion: app.getVersion(), scriptVersion: script.version(), tv: { ...tv.state }, update: { ...update }, prefs: { tvOnStart: !!store.prefs.tvOnStart, tvWatch: store.prefs.tvWatch !== false, login: !!store.prefs.login, errorReports: store.prefs.errorReports !== false }, reportAsk, dataDir }),
         // Alt+Shift+W in TradingView (or an older Wick's dock request) brings the Wick window forward
         // TradingView's economic calendar for the Wick app window (the page itself isn't on tradingview.com)
         news: async search => {
@@ -239,7 +247,9 @@ app.whenReady().then(async () => {
           try { if (Notification.isSupported()) { const n = new Notification({ title: String(m.title || 'Wick alert').slice(0, 120), body: String(m.body || '').slice(0, 300), icon }); n.on('click', () => { if (m.reload && tv.reloadCharts) tv.reloadCharts(); else if (tv.bringToFront) tv.bringToFront(); }); n.show(); } } catch (e) { log('notify failed: ' + e.message); }
           log('alert: ' + (m.title || '') + ' — ' + (m.body || ''));
         },
-        command: async m => {
+        report: () => { reportAsk = Date.now(); showWindow(); server && server.status(true); },
+        error: e => reporter && reporter.error(e),
+        command: async (m, ws) => {
           if (m.name === 'theme') {
             titleBar = m.light ? { color: '#f6f7fb', symbolColor: '#3b3f4a', height: 52 } : { color: '#15171e', symbolColor: '#c9cdd6', height: 52 };
             if (win && process.platform === 'win32') try { win.setTitleBarOverlay(titleBar); } catch (e) {}
@@ -253,13 +263,16 @@ app.whenReady().then(async () => {
           if (m.name === 'authRetry') return auth.check();
           if (m.name === 'authSignOut') return auth.signOut();
           if (m.name === 'openTv') { if (!auth.allowed()) { showWindow(); return; } return openTradingView(); }
+          // the report form in the Wick window
+          if (m.name === 'reportDetails') return void ws.send(JSON.stringify({ t: 'reportDetails', text: reporter.details() }));
+          if (m.name === 'reportSend') { const r = await reporter.bug(m).catch(e => ({ ok: false, msg: e.message })); ws.send(JSON.stringify({ t: 'reportDone', ...r })); return; }
           if (m.name === 'pref') return setPref(m.key, m.on);
           if (m.name === 'checkUpdate') return checkUpdate();
           if (m.name === 'installUpdate') return installUpdate();
           if (m.name === 'openData') return shell.openPath(dataDir);
           // Notion: the key is typed by you in the Wick window and stored encrypted by Windows
-          if (m.name === 'notionConnect') notionMsg = ''; return notion.connect(m).catch(e => { notionMsg = e.message; });
-          if (m.name === 'notionUseOld') notionMsg = ''; return notion.useOld(m).catch(e => { notionMsg = e.message; });
+          if (m.name === 'notionConnect') { notionMsg = ''; return notion.connect(m).catch(e => { notionMsg = e.message; }); }
+          if (m.name === 'notionUseOld') { notionMsg = ''; return notion.useOld(m).catch(e => { notionMsg = e.message; }); }
           if (m.name === 'notionSync') return notion.sync('button');
           if (m.name === 'notionAccount') return notion.setAccount(String(m.account || 'Live'));
           if (m.name === 'notionDisconnect') return notion.disconnect();

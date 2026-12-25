@@ -11,3 +11,7 @@ Environment variables (set in Vercel, never in this repo):
 - Upstash adds `KV_REST_API_URL` / `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_*`) when connected
 
 Tests: `npm test` (runs everything locally against fake Discord, email and database).
+
+Bug reports (`POST /api/report`, signed-in testers only) are kept 90 days, listed on `/admin`, and sent on when these are set:
+- `NOTION_TOKEN`, `NOTION_BUGS_DB` – a Notion integration secret and the link to the "Wick bugs" database (shared with that integration)
+- `DISCORD_WEBHOOK` – webhook address of a private Discord channel
